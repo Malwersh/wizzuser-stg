@@ -125,6 +125,13 @@ class _SplashScreenState extends State<SplashScreen>
             await PushNotificationsService.stashPendingTabFromTap(message);
             await PushNotificationsService.stashOrderFromTap(message);
           },
+        ).timeout(
+          const Duration(seconds: 8),
+          onTimeout: () {
+            developer.log(
+              'Notification setup is still pending; continuing app startup.',
+            );
+          },
         ),
         appStateProvider.initializeApp(),
         // انتظار بسيط للرسوم المتحركة فقط
