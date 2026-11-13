@@ -12,16 +12,16 @@ class LiveActivityChannel: NSObject {
 
     static let shared = LiveActivityChannel()
 
-    func register(with controller: FlutterViewController) {
+    func register(with messenger: FlutterBinaryMessenger) {
         let methodChannel = FlutterMethodChannel(
             name: LiveActivityChannel.methodChannelName,
-            binaryMessenger: controller.binaryMessenger
+            binaryMessenger: messenger
         )
         methodChannel.setMethodCallHandler(handleMethodCall)
 
         let eventChannel = FlutterEventChannel(
             name: LiveActivityChannel.eventChannelName,
-            binaryMessenger: controller.binaryMessenger
+            binaryMessenger: messenger
         )
         eventChannel.setStreamHandler(self)
     }
