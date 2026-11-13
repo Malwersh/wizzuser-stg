@@ -3,7 +3,10 @@ import UIKit
 import GoogleMaps
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@objc class AppDelegate: FlutterAppDelegate {
+  // Register legacy notification plugins before UIApplication finishes launching.
+  lazy var appFlutterEngine = FlutterEngine(name: "whizz.application")
+
   private var activityLinkChannel: FlutterMethodChannel?
   private var pendingActivityLink: String?
 
@@ -31,12 +34,14 @@ import GoogleMaps
     GMSServices.provideAPIKey("AIzaSyDrvzgil3g2SwE8zl_44IGM35n7khAyoVI")
 
     if let url = launchOptions?[.url] as? URL { _ = receiveActivityLink(url) }
+    appFlutterEngine.run()
+    configureFlutterEngine()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
-  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
-    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    let messenger = engineBridge.applicationRegistrar.messenger()
+  private func configureFlutterEngine() {
+    GeneratedPluginRegistrant.register(with: appFlutterEngine)
+    let messenger = appFlutterEngine.binaryMessenger
     if #available(iOS 16.1, *) {
       LiveActivityChannel.shared.register(with: messenger)
     }
@@ -54,7 +59,14 @@ import GoogleMaps
 class SceneDelegate: FlutterSceneDelegate {
   override func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
       options connectionOptions: UIScene.ConnectionOptions) {
+    guard let windowScene = scene as? UIWindowScene,
+          let app = UIApplication.shared.delegate as? AppDelegate else { return }
+    let controller = FlutterViewController(engine: app.appFlutterEngine, nibName: nil, bundle: nil)
+    let sceneWindow = UIWindow(windowScene: windowScene)
+    sceneWindow.rootViewController = controller
+    window = sceneWindow
     super.scene(scene, willConnectTo: session, options: connectionOptions)
+    sceneWindow.makeKeyAndVisible()
     if let app = UIApplication.shared.delegate as? AppDelegate {
       for context in connectionOptions.urlContexts { _ = app.receiveActivityLink(context.url) }
     }
