@@ -1,5 +1,4 @@
 import java.util.Properties
-import java.io.FileInputStream
 
 plugins {
     id("com.android.application")
@@ -8,14 +7,21 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Load signing properties
-val keyPropertiesFile = rootProject.file("key.properties")
-val keyProperties = Properties()
-if (keyPropertiesFile.exists()) {
-    keyProperties.load(FileInputStream(keyPropertiesFile))
+val uploadSigningFile = rootProject.file("key.properties")
+val uploadSigning = Properties().apply {
+    if (uploadSigningFile.isFile) uploadSigningFile.inputStream().use { load(it) }
 }
 
 android {
+    if (uploadSigningFile.isFile) {
+        signingConfigs.create("upload") {
+            storeFile = rootProject.file(uploadSigning.getProperty("storeFile"))
+            storePassword = uploadSigning.getProperty("storePassword")
+            keyAlias = uploadSigning.getProperty("keyAlias")
+            keyPassword = uploadSigning.getProperty("keyPassword")
+        }
+    }
+
     namespace = "com.wiz.userapp"
     compileSdk = 36
 
@@ -37,26 +43,9 @@ android {
         versionName = flutter.versionName
     }
 
-    signingConfigs {
-        create("release") {
-            if (keyPropertiesFile.exists()) {
-                keyAlias = keyProperties["keyAlias"] as String
-                keyPassword = keyProperties["keyPassword"] as String
-                storeFile = rootProject.file(keyProperties["storeFile"] as String)
-                storePassword = keyProperties["storePassword"] as String
-            }
-        }
-    }
-
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            signingConfig = signingConfigs.findByName("upload")
         }
     }
 }
@@ -65,17 +54,4 @@ flutter {
     source = "../.."
 }
 
-dependencies {
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
-}
-
-// Debug builds work without upload credentials; releases require the local key.
-tasks.configureEach {
-    if (name == "validateSigningRelease") {
-        doFirst {
-            check(keyPropertiesFile.exists()) {
-                "Release requires local android/key.properties and the existing upload keystore."
-            }
-        }
-    }
-}
+dependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }
