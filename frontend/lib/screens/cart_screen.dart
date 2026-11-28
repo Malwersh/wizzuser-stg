@@ -58,6 +58,7 @@ class _CartScreenState extends State<CartScreen> {
 
   Future<void> _continueCheckout(AppStateProvider state) async {
     if (_continuing || state.cartItems.isEmpty) return;
+    FocusScope.of(context).unfocus();
     setState(() {
       _continuing = true;
       _continueError = null;
@@ -95,7 +96,8 @@ class _CartScreenState extends State<CartScreen> {
               fingerprint != jsonEncode(state.cartItems) ||
               scope != _pricing.key(branch, state.cartItems))
             continue;
-          if (preview == null) {
+          if (preview == null &&
+              !_pricing.usesCheckoutAddressPricing(branch, items)) {
             setState(
               () =>
                   _continueError =

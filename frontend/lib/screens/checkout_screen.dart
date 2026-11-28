@@ -74,10 +74,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<void> _verifyCheckoutIdentity() async {
     if (_identityTransition || _hasCheckoutAccount) return;
     final appState = context.read<AppStateProvider>();
-    final snapshot = appState.cart.captureGuestCheckout();
+    final session = SessionService.instance;
+    final previousAccount = session.isGuest ? null : session.currentUserId;
     final selectedPoint = BrowsingLocationService.instance.selection;
     setState(() => _identityTransition = true);
     try {
+      final snapshot = previousAccount == null
+          ? appState.cart.captureGuestCheckout()
+          : appState.cart.captureAccountCheckout();
       final done = await Navigator.push<bool>(
         context,
         MaterialPageRoute(
@@ -92,10 +96,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       final account = SessionService.instance.currentUserId!;
       await appState.waitForCheckoutCartIdentity();
       if (!mounted) return;
-      var restored = await appState.cart.restoreGuestCheckout(
-        snapshot,
-        account,
-      );
+      var restored = await appState.cart.restoreGuestCheckout(snapshot, account);
       if (!mounted) return;
       if (restored == GuestCheckoutCartResult.conflict) {
         final replace = await showModalBottomSheet<bool>(
@@ -251,7 +252,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Map<String, dynamic>? _pointInvoiceRequest() {
-    if (!_checkoutIdentityReady) return null;
+    if (!PointInvoice321.enabled || !_checkoutIdentityReady) return null;
     final state = context.read<AppStateProvider>(),
         selection = BrowsingLocationService.instance.selection;
     final selected = _selectedAddress;
@@ -417,11 +418,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     setState(() {
       _invoiceLoading = false;
       if (scope == _invoiceKey()) {
-        if (result != null) {
+        final quote = result?.quote ?? _invoices.routeQuote(request);
+        if (quote != null) {
           _quotedCheckout.adoptCachedQuote(
-            result.quote,
+            quote,
             SessionService.instance.currentUserId!,
           );
+        }
+        if (result != null) {
           _invoice = result.proposal;
           _invoiceScope = scope;
         }
@@ -604,6 +608,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Future<void> _continueToPayment() async {
     if (_savingDeliveryStep || !_checkoutIdentityReady) return;
+    FocusScope.of(context).unfocus();
     if (_guestNameController.text.trim().isEmpty ||
         !IraqiPhone.valid(_guestPhoneController.text)) {
       _showMessage('أدخل اسم المستلم ورقم هاتف صحيح', isError: true);
@@ -3115,7 +3120,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     unawaited(_refreshInvoice(retry: true));
                   }
                 },
-                child: const Text('تعذر تحديث الفاتورة — إعادة المحاولة'),
+                child: Text(
+                  _invoiceError?.contains('رمز الخدمة') == true
+                      ? '$_invoiceError — إعادة المحاولة'
+                      : 'تعذر تحديث الفاتورة — إعادة المحاولة',
+                ),
               ),
           ],
           const Divider(),
@@ -3401,6 +3410,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
     if (_isLoading || _preparingReview || _recoveringDelivery) return;
+    FocusScope.of(context).unfocus();
     setState(() => _preparingReview = true);
     try {
       if (_quotesEnabled && _quotedCheckout.pending) {

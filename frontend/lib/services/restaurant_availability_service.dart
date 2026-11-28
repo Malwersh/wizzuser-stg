@@ -38,6 +38,19 @@ class RestaurantAvailabilityService {
         }
       }
 
+      if (ApiConfig.isProduction) {
+        final response = await http.get(Uri.parse(
+          ApiConfig.buildUrl('/business/${Uri.encodeComponent(businessId)}'),
+        )).timeout(const Duration(seconds: 10));
+        if (response.statusCode != 200) {
+          throw StateError('تعذر تحميل حالة المطعم.');
+        }
+        final data = jsonDecode(utf8.decode(response.bodyBytes));
+        final status = fromProductionBusiness(businessId, data['business']);
+        await BusinessStatusCache.cacheBusinessStatus(businessId, status.toJson());
+        return status;
+      }
+
       // جلب حالة قبول الطلبات من جدول المطاعم
       final acceptingOrders = await _getAcceptingOrdersStatus(businessId);
       
@@ -105,6 +118,37 @@ class RestaurantAvailabilityService {
         reasonUnavailable: 'حدث خطأ في فحص حالة المطعم',
       );
     }
+  }
+
+  static RestaurantAvailabilityStatus fromProductionBusiness(
+    String businessId, dynamic data,
+  ) {
+    if (data is! Map ||
+        (data['businessId'] ?? data['business_id']) != businessId ||
+        data['acceptingOrders'] is! bool ||
+        data['isClosed'] is! bool ||
+        data['isAvailableNow'] is! bool) {
+      throw const FormatException('Invalid production restaurant status');
+    }
+    final today = data['workingHoursToday'];
+    final hours = <String, WorkingHours?>{};
+    if (today is Map && today['weekday'] is String &&
+        today['opening'] is String && today['closing'] is String) {
+      hours[today['weekday'] as String] =
+          WorkingHours.fromJson(Map<String, dynamic>.from(today));
+    }
+    final available = data['isAvailableNow'] as bool;
+    final closed = data['isClosed'] as bool;
+    return RestaurantAvailabilityStatus(
+      businessId: businessId,
+      isAvailable: available,
+      acceptingOrders: data['acceptingOrders'] as bool,
+      isWithinWorkingHours: !closed,
+      workingHours: hours,
+      checkedAt: DateTime.now(),
+      reasonUnavailable: available ? '' :
+          (data['statusMessage'] as String?) ?? (closed ? 'مغلق' : 'مشغول'),
+    );
   }
 
   /// جلب حالة قبول الطلبات من جدول المطاعم
