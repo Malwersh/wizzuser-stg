@@ -15,7 +15,7 @@ void main() {
       expect(request.url.queryParameters['layoutVersion'], '3');
       expect(
         request.url.queryParameters['slideActions'],
-        ApiConfig.isProduction ? '2' : null,
+        ApiConfig.isProduction ? '3' : null,
       );
       expect(request.url.queryParameters['regionId'], 'test-region');
       expect(
@@ -37,7 +37,19 @@ void main() {
                 'action': {'type': 'announcement', 'id': 'banner'},
               },
           ],
-          'layout': {'configured': true, 'version': 7, 'sections': []},
+          'layout': {
+            'configured': true,
+            'version': 7,
+            'sections': [],
+            'welcome': {
+              'searchHints': [
+                'ابحث عن مطعم أو متجر',
+                'ابحث في منطقتك',
+                'ابحث عن وجبة معينة',
+              ],
+              'intervalSeconds': 5,
+            },
+          },
         }),
         200,
         headers: {'content-type': 'application/json; charset=utf-8'},
@@ -48,6 +60,12 @@ void main() {
     ).load(regionId: 'test-region');
     expect(result.layout?.configured, true);
     expect(result.layout?.sections, isEmpty);
+    expect(result.layout?.welcome['searchHints'], [
+      'ابحث عن مطعم أو متجر',
+      'ابحث في منطقتك',
+      'ابحث عن وجبة معينة',
+    ]);
+    expect(result.layout?.welcome['intervalSeconds'], 5);
     if (ApiConfig.isProduction) {
       expect(HomeSlideshowService.baseUrl, isEmpty);
       expect(result.slides.single.actionType, 'announcement');

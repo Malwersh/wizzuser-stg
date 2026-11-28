@@ -9,12 +9,13 @@ import '../services/session_service.dart';
 
 enum GuestCheckoutCartResult { restored, conflict, accountChanged }
 
-/// Only a live anonymous basket may produce this one-use continuation.
+/// One-use continuation for an anonymous basket or the same returning account.
 class GuestCheckoutCartSnapshot {
   final List<Map<String, dynamic>> _items;
   final String? storeName;
+  final String? _account;
   bool _consumed = false;
-  GuestCheckoutCartSnapshot._(this._items, this.storeName);
+  GuestCheckoutCartSnapshot._(this._items, this.storeName, this._account);
   int get itemCount =>
       _items.fold(0, (sum, row) => sum + (row['quantity'] as int));
 }
@@ -248,11 +249,24 @@ class CartModel extends ChangeNotifier {
         (!session.isGuest && session.currentUserId != null)) {
       throw StateError('GUEST_CHECKOUT_ONLY');
     }
+    return _captureCheckout();
+  }
+
+  GuestCheckoutCartSnapshot captureAccountCheckout() {
+    final session = SessionService.instance;
+    final account = session.currentUserId;
+    if (session.isGuest || account == null || account.isEmpty) {
+      throw StateError('ACCOUNT_CHECKOUT_ONLY');
+    }
+    return _captureCheckout(account);
+  }
+
+  GuestCheckoutCartSnapshot _captureCheckout([String? account]) {
     final rows =
         (jsonDecode(jsonEncode(_items.map((e) => e.toJson()).toList())) as List)
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
-    return GuestCheckoutCartSnapshot._(rows, _storeName);
+    return GuestCheckoutCartSnapshot._(rows, _storeName, account);
   }
 
   Future<GuestCheckoutCartResult> restoreGuestCheckout(
@@ -266,7 +280,9 @@ class CartModel extends ChangeNotifier {
         SessionService.instance.currentUserId == expectedUserId &&
         expectedUserId.isNotEmpty;
     await _storageQueue;
-    if (!sameAccount() || snapshot._consumed)
+    if (!sameAccount() ||
+        snapshot._consumed ||
+        (snapshot._account != null && snapshot._account != expectedUserId))
       return GuestCheckoutCartResult.accountChanged;
     final current = jsonEncode(_items.map((e) => e.toJson()).toList());
     if (_items.isNotEmpty &&

@@ -844,6 +844,7 @@ async function handleOrder321(event, pointDb=null) {
             isGuestOrder: isGuestOrder,
             customerName: body.customerName || (isGuestOrder ? 'ضيف' : null),
             customerPhone: customerPhone,
+            ...(production ? { businessId: body.storeId } : {}),
             storeId: body.storeId,
             storeName: body.storeName,
             storeAddress: storeAddressToUse, // عنوان المطعم للسائقين (مع fallback)

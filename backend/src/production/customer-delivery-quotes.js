@@ -4,6 +4,7 @@ const { accountGuard } = require('../functions/create-order/account-guard');
 const runtime = require('../functions/delivery-quotes/runtime');
 
 const path = '/delivery-quotes';
+const pointPath = '/storefront-point-preview';
 const customerPool = 'us-east-1_rNtNKVsVf';
 const customerClient = '3e8p0ouglrprpd0a3pc91du0hg';
 const customersTable = 'wizz-production-Customers';
@@ -55,7 +56,7 @@ function quoteFailure(error) {
   const statuses = {
     ACCOUNT_MISMATCH: 403, ACCOUNT_UNAVAILABLE: error.statusCode === 409 ? 409 : 403,
     AUTH_REQUIRED: 401, CUSTOMER_UNAVAILABLE: 403, INVALID_QUOTE_REQUEST: 400,
-    ADDRESS_UNAVAILABLE: 404, BRANCH_UNAVAILABLE: 404, OUTSIDE_COVERAGE: 422,
+    INVALID_STOREFRONT_REQUEST: 400, ADDRESS_UNAVAILABLE: 404, BRANCH_UNAVAILABLE: 404, OUTSIDE_COVERAGE: 422,
     QUOTE_EXPIRED: 409, QUOTE_CONSUMED: 409, QUOTE_INVALIDATED: 409, QUOTE_REQUEST_CONFLICT: 409,
     QUOTE_UNAVAILABLE: 404, PRICING_UNAVAILABLE: 503,
   };
@@ -65,12 +66,40 @@ function quoteFailure(error) {
 
 function createHandler({ db, cognito, secrets, env = process.env, services = runtime }) {
   return async event => {
-    if (event?.requestContext?.stage !== 'production' || event.resource !== path) {
+    const pointPreview = event?.resource === pointPath;
+    if (event?.requestContext?.stage !== 'production' || (!pointPreview && event.resource !== path)) {
       return failure(404, 'NOT_FOUND');
     }
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
     if (!['GET', 'POST'].includes(event.httpMethod)) return failure(405, 'METHOD_NOT_ALLOWED');
     if (!configured(env)) return failure(503, 'QUOTES_NOT_CONFIGURED');
+
+    if (pointPreview) {
+      if (event.httpMethod !== 'POST') return failure(405, 'METHOD_NOT_ALLOWED');
+      if (env.STOREFRONT_POINT_PREVIEW_ENABLED !== 'true') return failure(503, 'POINT_PREVIEW_NOT_ENABLED');
+      const input = requestValue(event);
+      if (input?.action !== 'storefront_point_preview') return failure(400, 'INVALID_STOREFRONT_REQUEST');
+      try {
+        const { action, ...data } = input;
+        const selection = services.pointSelection317(data);
+        const operating = await services.readDeliveryOperations(db, env);
+        await services.reservePublicPointPreview317({
+          db,
+          sourceIp: event.requestContext.identity?.sourceIp,
+          maxPerMinute: Math.min(30, operating.values.quoteMaxPerCustomerPerMinute * 2),
+        });
+        const preview = await services.createStagingPointStorefrontPreview317({
+          db,
+          createRouter: guardedDb => services.createStagingSecretDeliveryRouting({
+            db: guardedDb, secrets, secretArn: env.MAPBOX_SECRET_ARN,
+            profile: 'driving', ttlSeconds: 120, timeoutMs: 8000, credentialTimeoutMs: 2000,
+          }),
+        }).preview(selection);
+        return reply(200, { success: true, preview });
+      } catch (error) {
+        return quoteFailure(error);
+      }
+    }
 
     const entries = Object.entries(event.headers || {});
     const selected = entries.filter(([key]) => key.toLowerCase() === 'x-customer-id');

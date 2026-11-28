@@ -1,3 +1,4 @@
+import 'package:foodapp_user/config/api_config.dart';
 import 'package:foodapp_user/widgets/animated_cart_bar.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -147,6 +148,39 @@ void main() {
     expect(state.cart.itemCount,1);expect(find.byType(SnackBar),findsNothing);expect(t.takeException(),isNull);
     await t.pumpWidget(const SizedBox());pricing.dispose();state.dispose();
   });
+  testWidgets(
+    'production opens checkout when saved address preview is unsupported',
+    (t) async {
+      final pricing = StorefrontPricing(
+        account: () => 'u1',
+        token: () => 'token',
+        addressId: () => 'a1',
+        addressRevision: () => 'v1',
+        listenToAddress: false,
+        client: MockClient((_) async => http.Response(
+          '{"success":false,"code":"INVALID_QUOTE_REQUEST"}', 400,
+        )),
+      );
+      final state = AppStateProvider();
+      state.cart.addItem(line());
+      await t.pumpWidget(ChangeNotifierProvider.value(
+        value: state,
+        child: MaterialApp(home: CartScreen(
+          pricing: pricing,
+          checkoutBuilder: (_) => const Scaffold(body: Text('بيانات التوصيل')),
+        )),
+      ));
+      await t.pumpAndSettle();
+      await t.tap(find.text('متابعة الطلب'));
+      await t.pumpAndSettle();
+      expect(find.text('بيانات التوصيل'),
+          ApiConfig.isProduction ? findsOneWidget : findsNothing);
+      expect(state.cart.itemCount, 1);
+      await t.pumpWidget(const SizedBox());
+      pricing.dispose();
+      state.dispose();
+    },
+  );
   testWidgets('large Arabic line and notes fit a narrow phone with accessible quantity controls', (t) async {
     t.view.physicalSize=const Size(320,900);t.view.devicePixelRatio=1;addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
     await t.pumpWidget(MaterialApp(home:MediaQuery(data:const MediaQueryData(textScaler:TextScaler.linear(1.5)),child:Scaffold(body:SingleChildScrollView(child:Directionality(textDirection:TextDirection.rtl,child:BasketLineCard(

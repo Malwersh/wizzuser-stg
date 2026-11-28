@@ -26,6 +26,7 @@ const addressRoutes = {
 };
 
 const catalogRoutes = {
+  '/businesses/status': { POST: statusBatch },
   '/api/regions/find-by-coordinates': {
     GET: require('../lambdas/find-region-by-coordinates').handler,
   },
@@ -97,6 +98,38 @@ function publicBusiness(business) {
     result.address = business.address;
   }
   return result;
+}
+
+async function statusBatch(event) {
+  const { businessIds } = JSON.parse(event.body);
+  if (!Array.isArray(businessIds) || !businessIds.length || businessIds.length > 50 ||
+      businessIds.some(id => typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,150}$/.test(id))) {
+    return reply(400, { success: false, code: 'INVALID_REQUEST' });
+  }
+  const ids = [...new Set(businessIds)];
+  const statuses = new Map();
+  for (let offset = 0; offset < ids.length; offset += 8) {
+    await Promise.all(ids.slice(offset, offset + 8).map(async id => {
+      const result = await dispatch(catalogRoutes, {
+        resource: '/business/{businessId}', httpMethod: 'GET',
+        pathParameters: { businessId: id },
+        requestContext: { stage: 'production' },
+      }, true);
+      if (result.statusCode === 404) return;
+      if (result.statusCode !== 200) throw new Error('STATUS_UNAVAILABLE');
+      const { business } = JSON.parse(result.body);
+      if (!business || typeof business.isClosed !== 'boolean' ||
+          typeof business.isAvailableNow !== 'boolean' ||
+          typeof business.acceptingOrders !== 'boolean') throw new Error('STATUS_UNAVAILABLE');
+      statuses.set(id, {
+        ...select(business, ['acceptingOrders', 'isClosed', 'isAvailableNow', 'currentStatus',
+          'statusMessage', 'workingHoursToday']),
+        currentWeekday: business.workingHoursToday?.weekday,
+        isWithinWorkingHours: !business.isClosed,
+      });
+    }));
+  }
+  return reply(200, { statuses: Object.fromEntries(statuses) });
 }
 
 function route(routes, event) {
