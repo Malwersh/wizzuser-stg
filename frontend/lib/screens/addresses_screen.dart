@@ -669,12 +669,12 @@ class _AddressesScreenState extends State<AddressesScreen> {
   }
 
   void _navigateToAddAddress() {
-    Navigator.push(
+    Navigator.push<DetailedAddress>(
       context,
       MaterialPageRoute(builder: (context) => const AddAddressScreen()),
     ).then((result) {
       // 🔧 إصلاح: إعادة تحميل العناوين بعد إضافة عنوان جديد
-      if (result == true) {
+      if (result != null) {
         // إعادة تحميل فورية
         _loadAddresses();
       }

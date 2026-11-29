@@ -26,6 +26,24 @@ void main() {
     }), throwsFormatException);
   });
 
+  test('failed checks ask to retry instead of claiming a branch is closed', () {
+    final status = RestaurantAvailabilityStatus(
+      businessId: 'toast',
+      isAvailable: false,
+      acceptingOrders: false,
+      isWithinWorkingHours: false,
+      workingHours: const {},
+      checkedAt: DateTime.utc(2026, 11, 29),
+      statusCheckFailed: true,
+    );
+    expect(status.orderUnavailableMessage, contains('أعد المحاولة'));
+    expect(
+      RestaurantAvailabilityStatus.fromJson(status.toJson())
+          .orderUnavailableMessage,
+      status.orderUnavailableMessage,
+    );
+  });
+
   test('an empty primary image falls back to the public branch logo', () {
     final branch = BusinessModel.fromJson({
       'business_id': 'toast',

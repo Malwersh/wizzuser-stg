@@ -1,5 +1,6 @@
 import 'platform_benefit.dart';
 import 'discount_terms.dart';
+import 'store_discount.dart';
 import '../utils/currency_format.dart';
 
 class StoreOfferSlot {
@@ -98,6 +99,31 @@ class StoreOffer {
         ...j,
         'maxDiscountAmount': j['maximumSavings'],
       }),
+      benefit = null;
+  StoreOffer.fromMerchantDiscount(StoreDiscount discount)
+    : id = discount.discountId,
+      source = 'merchant',
+      origin = 'merchant',
+      kind = discount.type == 'freeDelivery'
+          ? 'delivery'
+          : ['specificItems', 'specificCategories'].contains(discount.applicability)
+          ? 'items'
+          : 'order',
+      title = discount.title,
+      description = discount.description,
+      type = discount.type,
+      calculationMode = discount.calculationMode,
+      applicability = discount.applicability,
+      imageUrl = discount.imageUrl ?? '',
+      code = null,
+      value = discount.value,
+      minimumOrder = discount.minimumOrderAmount,
+      maximumSavings = discount.terms.maxDiscountAmount,
+      itemIds = discount.applicableItemIds,
+      categoryIds = discount.applicableCategoryIds,
+      startAt = discount.validFrom,
+      endAt = discount.validTo,
+      terms = discount.terms,
       benefit = null;
   StoreOffer.fromBenefit(PlatformBenefit b)
     : id = b.id,

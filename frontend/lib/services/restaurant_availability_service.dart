@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'package:http/http.dart' as http;
@@ -39,9 +40,22 @@ class RestaurantAvailabilityService {
       }
 
       if (ApiConfig.isProduction) {
-        final response = await http.get(Uri.parse(
+        final endpoint = Uri.parse(
           ApiConfig.buildUrl('/business/${Uri.encodeComponent(businessId)}'),
-        )).timeout(const Duration(seconds: 10));
+        );
+        Future<http.Response> fetch() =>
+            http.get(endpoint).timeout(const Duration(seconds: 5));
+        http.Response? response;
+        try {
+          response = await fetch();
+        } on TimeoutException {
+          // Retry an inconclusive availability check once.
+        } on http.ClientException {
+          // Retry after a transient transport failure.
+        }
+        if (response == null || response.statusCode >= 500) {
+          response = await fetch();
+        }
         if (response.statusCode != 200) {
           throw StateError('تعذر تحميل حالة المطعم.');
         }
@@ -115,7 +129,8 @@ class RestaurantAvailabilityService {
         isWithinWorkingHours: false,
         workingHours: {},
         checkedAt: DateTime.now(),
-        reasonUnavailable: 'حدث خطأ في فحص حالة المطعم',
+        statusCheckFailed: true,
+        reasonUnavailable: 'تعذر التحقق من حالة المطعم. أعد المحاولة.',
       );
     }
   }
@@ -424,6 +439,7 @@ class RestaurantAvailabilityStatus {
   final Map<String, WorkingHours?> workingHours;
   final DateTime checkedAt;
   final String? reasonUnavailable;
+  final bool statusCheckFailed;
 
   const RestaurantAvailabilityStatus({
     required this.businessId,
@@ -433,7 +449,18 @@ class RestaurantAvailabilityStatus {
     required this.workingHours,
     required this.checkedAt,
     this.reasonUnavailable,
+    this.statusCheckFailed = false,
   });
+
+  String? get orderUnavailableMessage {
+    if (statusCheckFailed) return 'تعذر التحقق من حالة المطعم. أعد المحاولة.';
+    if (isAvailable && acceptingOrders && isWithinWorkingHours) return null;
+    if (!isWithinWorkingHours) return 'المطعم مغلق حاليًا وفقًا لساعات العمل.';
+    if (!acceptingOrders) return 'هذا المطعم لا يستقبل طلبات جديدة حاليًا.';
+    return reasonUnavailable?.isNotEmpty == true
+        ? reasonUnavailable
+        : 'هذا المطعم غير متاح حاليًا.';
+  }
 
   Map<String, dynamic> toJson() => {
     'businessId': businessId,
@@ -443,6 +470,7 @@ class RestaurantAvailabilityStatus {
     'workingHours': workingHours.map((key, value) => MapEntry(key, value?.toJson())),
     'checkedAt': checkedAt.millisecondsSinceEpoch,
     'reasonUnavailable': reasonUnavailable,
+    'statusCheckFailed': statusCheckFailed,
   };
 
   factory RestaurantAvailabilityStatus.fromJson(Map<String, dynamic> json) {
@@ -461,6 +489,7 @@ class RestaurantAvailabilityStatus {
       workingHours: workingHoursMap,
       checkedAt: DateTime.fromMillisecondsSinceEpoch(json['checkedAt'] as int),
       reasonUnavailable: json['reasonUnavailable'] as String?,
+      statusCheckFailed: json['statusCheckFailed'] == true,
     );
   }
 }
