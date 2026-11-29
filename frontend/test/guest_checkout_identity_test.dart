@@ -10,6 +10,7 @@ import 'cart_reliability_test.dart' show line;
 import 'package:provider/provider.dart';
 import 'package:foodapp_user/providers/app_state_provider.dart';
 import 'package:foodapp_user/screens/checkout_screen.dart';
+import 'package:foodapp_user/screens/customer_phone_auth_screen.dart';
 
 Future<void> signIn(String id) => SessionService.instance.saveUserSession(
   accessToken: 'test-token',
@@ -134,6 +135,60 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+  test('a returning account can recover its basket after reauthentication', () async {
+    await signIn('original');
+    final cart = CartModel();
+    cart.addItem(line(note: 'سلة الحساب'));
+    final snapshot = cart.captureAccountCheckout();
+    await cart.clearStorage();
+    await signIn('other');
+    await cart.clearOnSessionChange();
+    expect(
+      await cart.restoreGuestCheckout(snapshot, 'other'),
+      GuestCheckoutCartResult.accountChanged,
+    );
+    expect(cart.items, isEmpty);
+    await signIn('original');
+    await cart.clearOnSessionChange();
+    expect(
+      await cart.restoreGuestCheckout(snapshot, 'original'),
+      GuestCheckoutCartResult.restored,
+    );
+    expect(cart.items.single.specialInstructions, 'سلة الحساب');
+    cart.dispose();
+  });
+  for (final savedAccount in [false, true]) {
+    testWidgets(
+      'checkout opens phone verification with saved account: $savedAccount',
+      (t) async {
+        if (savedAccount) {
+          await t.runAsync(() => SessionService.instance.saveUserSession(
+            accessToken: '',
+            idToken: 'test-id',
+            refreshToken: 'test-refresh',
+            userData: {'userId': 'previous-account', 'name': 'Test'},
+          ));
+        }
+        final state = AppStateProvider(canWarmInvoice: () => false);
+        await t.pump();
+        state.cart.addItem(line());
+        await t.pumpWidget(ChangeNotifierProvider.value(
+          value: state,
+          child: const MaterialApp(
+            home: CheckoutScreen(storeId: 'b1', storeName: 'مطعم الاختبار'),
+          ),
+        ));
+        await t.pump();
+        await t.tap(find.text('التحقق بالهاتف والمتابعة'));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 400));
+        expect(t.takeException(), isNull);
+        expect(find.byType(CustomerPhoneAuthScreen), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+        state.dispose();
+      },
+    );
+  }
   test(
     'provider completes account basket reload before continuation restore',
     () async {

@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const file = path.resolve(__dirname, '../src/production/customer-storefront.js');
-function runtime({ business, businesses = [], onCatalog, menu, snapshots = [] } = {}) {
+function runtime({ business, businesses = [], detail, onCatalog, menu, snapshots = [] } = {}) {
   const module = { exports: {} };
   class GetCommand { constructor(input) { this.input = input; } }
   class QueryCommand { constructor(input) { this.input = input; } }
@@ -39,7 +39,7 @@ function runtime({ business, businesses = [], onCatalog, menu, snapshots = [] } 
       return {
         async handler(request) {
           onCatalog?.(request);
-          return { statusCode: 200, body: JSON.stringify({ success: true, data: { businesses } }) };
+          return { statusCode: 200, body: JSON.stringify({ success: true, data: { businesses }, ...(detail && { business: detail }) }) };
         },
       };
     },
@@ -94,4 +94,23 @@ test('published branch categories deduplicate and exclude rows belonging to anot
     menu: { publishedVersion: 'test' }, snapshots: [own, own, foreign] });
   const categories = await api.catalog(event('/business/{businessId}/categories', { pathParameters: { businessId: 'branch' } }));
   assert.deepEqual(JSON.parse(categories.body).categories.map(row => [row.categoryId, row.nameAr]), [['cat', 'مشروبات']]);
+});
+
+test('production polling uses detail availability and excludes private or inactive branches', async () => {
+  const data = { businessId: 'branch', acceptingOrders: true, isAvailableNow: true,
+    isClosed: false, currentStatus: 'online', ownerId: 'private',
+    workingHoursToday: { weekday: 'Friday', opening: '00:00', closing: '23:00' } };
+  const poll = api => api.catalog(event('/businesses/status', {
+    httpMethod: 'POST', body: JSON.stringify({ businessIds: ['branch', 'branch'] }),
+  }));
+  const result = await poll(runtime({ business: { isActive: true }, detail: data }));
+  assert.equal(result.statusCode, 200);
+  const statuses = JSON.parse(result.body).statuses;
+  assert.deepEqual(Object.keys(statuses), ['branch']);
+  assert.equal(statuses.branch.isWithinWorkingHours, true);
+  assert.equal(statuses.branch.isAvailableNow, true);
+  assert.equal(statuses.branch.currentWeekday, 'Friday');
+  assert.equal(statuses.branch.ownerId, undefined);
+  const hidden = await poll(runtime({ business: { isActive: false }, detail: data }));
+  assert.deepEqual(JSON.parse(hidden.body).statuses, {});
 });

@@ -41,6 +41,9 @@ class PointInvoiceFailure implements Exception {
 
 /// Display-only complete invoice by confirmed point, never a checkout consent.
 class PointInvoice321 extends ChangeNotifier {
+  // Point-only preview is deployed in staging. Production prices against
+  // the confirmed delivery address in its commercial checkout preview.
+  static const enabled = ApiConfig.environment == 'staging';
   static final instance = PointInvoice321();
   final http.Client client;
   final String? Function() owner;
@@ -125,6 +128,7 @@ class PointInvoice321 extends ChangeNotifier {
     String storeName = 'المطعم',
     String storeAddress = 'العنوان غير محدد',
   }) {
+    if (!enabled) return null;
     final selected = BrowsingLocationService.instance.selection;
     final active = DeliveryAddressManager.instance.activeAddress;
     final lat = selected == null ? active?.latitude : selected.latitude;

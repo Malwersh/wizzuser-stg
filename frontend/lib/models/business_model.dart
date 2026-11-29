@@ -148,10 +148,15 @@ class BusinessModel {
           'اسم المطعم غير متوفر',
       address: addressString,
       businessAddress: parsedAddress,
-      businessPhotoUrl:
-          json['businessPhotoUrl']?.toString() ??
-          json['business_photo_url']?.toString() ??
-          '',
+      businessPhotoUrl: [
+        json['businessPhotoUrl'],
+        json['business_photo_url'],
+        json['logoUrl'],
+        json['imageUrl'],
+      ].whereType<String>().map((url) => url.trim()).firstWhere(
+        (url) => url.isNotEmpty,
+        orElse: () => '',
+      ),
       businessTypeId:
           json['businessTypeId']?.toString() ??
           json['business_type_id']?.toString(),

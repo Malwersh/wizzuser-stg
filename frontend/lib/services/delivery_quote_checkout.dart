@@ -72,7 +72,12 @@ void validateCommercialCheckoutAmounts(Map proposal, int quotedFeeMinor) {
 
 class InvoicePreviewUnavailable extends StateError {
   final String? code;
-  InvoicePreviewUnavailable(this.code) : super('تعذر تحديث الفاتورة الآن');
+  InvoicePreviewUnavailable(this.code)
+    : super(
+        code != null && RegExp(r'^[A-Z0-9_]{2,80}$').hasMatch(code)
+            ? 'تعذر تحديث الفاتورة الآن. رمز الخدمة $code'
+            : 'تعذر تحديث الفاتورة الآن',
+      );
 }
 
 class CommercialReviewCancelled extends StateError {
@@ -664,6 +669,13 @@ class DeliveryQuoteCheckout extends ChangeNotifier {
               };
               if (message != null) throw StateError(message);
             }
+            if (previewResponse.statusCode != 200) {
+              throw InvoicePreviewUnavailable(
+                data is Map && data['code'] is String
+                    ? data['code']
+                    : 'HTTP_${previewResponse.statusCode}',
+              );
+            }
             final proposal = data['commercial'];
             final previewExpiry =
                 proposal is Map && proposal['expiresAt'] is String
@@ -690,7 +702,7 @@ class DeliveryQuoteCheckout extends ChangeNotifier {
                 ).isAfter(quote!.expiresAt) ||
                 !now().isBefore(DateTime.parse(proposal['expiresAt']))) {
               throw StateError(
-                'تعذر تحميل الإجمالي النهائي الآن؛ أعد المحاولة',
+                'تعذر التحقق من الإجمالي النهائي الآن. رمز الخدمة INVALID_INVOICE_RESPONSE',
               );
             }
             validateCommercialCheckoutAmounts(proposal, quote!.feeMinor);

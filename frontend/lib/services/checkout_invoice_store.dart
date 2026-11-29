@@ -211,6 +211,12 @@ class CheckoutInvoiceStore extends ChangeNotifier {
     return true;
   }
 
+  DeliveryQuote? routeQuote(Map<String, dynamic> request) {
+    key(request); // Refresh the account scope before reading a cached quote.
+    final quote = _quotes[_routeKey(request)];
+    return quote != null && now().isBefore(quote.expiresAt) ? quote : null;
+  }
+
   Future<CheckoutInvoice?> ensure(
     Map<String, dynamic> r, {
     bool retry = false,
@@ -302,6 +308,8 @@ class CheckoutInvoiceStore extends ChangeNotifier {
         _errors[k] =
             e is InvoicePreviewUnavailable && e.code == 'MINIMUM_ORDER_NOT_MET'
                 ? 'أكمل الحد الأدنى للمطعم لعرض الفاتورة'
+                : e is InvoicePreviewUnavailable
+                ? e.message
                 : 'تعذر تحديث الفاتورة الآن';
       }
       return null;

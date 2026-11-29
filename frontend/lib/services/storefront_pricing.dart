@@ -285,7 +285,8 @@ class StorefrontPricing extends ChangeNotifier {
   BrowsingLocation? get pointDestination {
     final selected = destination();
     return selected?.hasPoint == true &&
-            (addressId() == null || account() == null || account() == 'guest')
+            (ApiConfig.isProduction ||
+                addressId() == null || account() == null || account() == 'guest')
         ? selected
         : null;
   }
@@ -398,6 +399,10 @@ class StorefrontPricing extends ChangeNotifier {
     List<dynamic> items, {
     bool hasGoodsDiscount = false,
   }) => _errors[key(branch, items, hasGoodsDiscount: hasGoodsDiscount)];
+  bool usesCheckoutAddressPricing(String branch, List<dynamic> items) =>
+      ApiConfig.isProduction &&
+      error(branch, items) == 'INVALID_QUOTE_REQUEST';
+
   Future<StorefrontPreview?> load(
     String branch,
     List<dynamic> items, {
@@ -461,6 +466,12 @@ class StorefrontPricing extends ChangeNotifier {
             revision != addressRevision() || region != regionId())
           return null;
         final body = jsonDecode(response.body);
+        if (ApiConfig.isProduction &&
+            response.statusCode == 400 &&
+            body['code'] == 'INVALID_QUOTE_REQUEST') {
+          _errors[k] = 'INVALID_QUOTE_REQUEST';
+          return null;
+        }
         if (response.statusCode != 200 || body['success'] != true) {
           final seconds = body['retryAfterSeconds'];
           _retryAt[k] = now().add(
