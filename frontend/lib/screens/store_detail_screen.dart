@@ -1874,11 +1874,22 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     }
   }
 
-  List<StoreOffer> get _presentationOffers => [
-    ...?_interfaceLayout?.offers,
-    if (_offerCardScope == InterfaceLayoutService.instance.scope)
-      ..._benefitOfferCards,
-  ];
+  List<StoreOffer> get _presentationOffers {
+    final offers = <String, StoreOffer>{
+      for (final discount in _menuOffers)
+        if (discount.discountId.isNotEmpty)
+          'merchant:${discount.discountId}': StoreOffer.fromMerchantDiscount(discount),
+    };
+    for (final offer in _interfaceLayout?.offers ?? const <StoreOffer>[]) {
+      offers[offer.key] = offer;
+    }
+    if (_offerCardScope == InterfaceLayoutService.instance.scope) {
+      for (final offer in _benefitOfferCards) {
+        offers[offer.key] = offer;
+      }
+    }
+    return offers.values.toList();
+  }
   Widget _buildOfferSlot(InterfaceSection section) {
     final oldTitle = [
       'عروض الطلب',
@@ -3129,37 +3140,11 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
 
   /// الحصول على رسالة حالة المطعم
   String? _getRestaurantStatusMessage() {
-    // Priority 1: Check working hours
-    bool isRestaurantOpen = true;
-
-    if (_availabilityStatus != null) {
-      isRestaurantOpen = _availabilityStatus!.isWithinWorkingHours;
-    } else if (_workingHours != null) {
-      isRestaurantOpen = _workingHours!.isOpenNow;
+    final status = _availabilityStatus;
+    if (status != null) return status.orderUnavailableMessage;
+    if (_workingHours?.isOpenNow == false) {
+      return 'المطعم مغلق حاليًا وفقًا لساعات العمل.';
     }
-
-    if (!isRestaurantOpen) {
-      return 'المطعم مغلق حالياً وفقاً لساعات العمل';
-    }
-
-    // Priority 2: Check if accepting orders (busy)
-    if (_availabilityStatus != null && !_availabilityStatus!.acceptingOrders) {
-      final reason = _availabilityStatus!.reasonUnavailable;
-      if (reason?.isNotEmpty == true) {
-        return reason;
-      }
-      return 'المطعم مشغول ولا يستقبل طلبات جديدة حالياً';
-    }
-
-    // Priority 3: Check general availability
-    if (_availabilityStatus != null && !_availabilityStatus!.isAvailable) {
-      final reason = _availabilityStatus!.reasonUnavailable;
-      if (reason?.isNotEmpty == true) {
-        return reason;
-      }
-      return 'المطعم غير متاح حالياً';
-    }
-
     return null;
   }
 

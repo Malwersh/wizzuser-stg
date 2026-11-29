@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/address_model.dart';
 import '../services/address_service.dart';
+import 'add_address_screen.dart';
 
 class AddressSelectionScreen extends StatefulWidget {
   final DetailedAddress? currentAddress;
@@ -48,6 +49,7 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
         _selectedAddress = _addressService.defaultAddress;
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('خطأ في تحميل العناوين: $e'),
@@ -103,7 +105,7 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
                 },
               ),
         floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => _showAddAddressDialog(),
+          onPressed: _addAddress,
           backgroundColor: AppColors.primary,
           foregroundColor: AppColors.secondary,
           icon: const Icon(Icons.add),
@@ -184,7 +186,7 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
           ),
           const SizedBox(height: 24),
           ElevatedButton.icon(
-            onPressed: () => _showAddAddressDialog(),
+            onPressed: _addAddress,
             icon: const Icon(Icons.add),
             label: const Text('إضافة عنوان جديد'),
             style: ElevatedButton.styleFrom(
@@ -427,13 +429,21 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
     }
   }
 
-  void _showAddAddressDialog() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('ميزة إضافة عنوان جديد ستكون متاحة قريباً'),
-        backgroundColor: AppColors.primary,
-      ),
+  Future<void> _addAddress() async {
+    final address = await Navigator.push<DetailedAddress>(
+      context,
+      MaterialPageRoute(builder: (_) => const AddAddressScreen()),
     );
+    if (!mounted || address == null) return;
+    await _loadAddresses();
+    if (!mounted) return;
+    if (widget.regionId != null && address.regionId != widget.regionId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('حُفظ العنوان في منطقة توصيل أخرى.')),
+      );
+      return;
+    }
+    setState(() => _selectedAddress = address);
   }
 
   Color _getAddressTypeColor(String addressType) {

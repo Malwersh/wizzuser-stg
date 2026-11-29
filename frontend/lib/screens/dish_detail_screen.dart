@@ -488,20 +488,9 @@ class _DishDetailScreenState extends State<DishDetailScreen>
       );
 
       // إذا كان المطعم غير متاح، أظهر رسالة مناسبة
-      if (!availabilityStatus.isAvailable) {
+      final errorMessage = availabilityStatus.orderUnavailableMessage;
+      if (errorMessage != null) {
         final scaffoldMessenger = ScaffoldMessenger.of(context);
-        String errorMessage;
-
-        if (!availabilityStatus.acceptingOrders) {
-          errorMessage = 'عذراً، هذا المطعم لا يستقبل طلبات جديدة حالياً';
-        } else if (!availabilityStatus.isWithinWorkingHours) {
-          errorMessage = 'عذراً، هذا المطعم مغلق حالياً';
-        } else {
-          errorMessage =
-              availabilityStatus.reasonUnavailable ??
-              'عذراً، هذا المطعم غير متاح حالياً';
-        }
-
         developer.log('⚠️ المطعم غير متاح: $errorMessage');
 
         if (mounted) {

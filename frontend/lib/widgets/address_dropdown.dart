@@ -1141,12 +1141,12 @@ class AddressBottomSheet extends StatelessWidget {
   void _showAddAddressScreen(BuildContext context) {
     Navigator.pop(context);
     final addressService = context.read<EnhancedAddressService>();
-    Navigator.push(
+    Navigator.push<DetailedAddress>(
       context,
       MaterialPageRoute(builder: (context) => const AddAddressScreen()),
     ).then((result) {
       // إذا تم إضافة عنوان جديد بنجاح، حدث الشاشة الرئيسية
-      if (result == true) {
+      if (result != null) {
         addressService.fetchAddresses().then((_) {
           // إذا كان هذا أول عنوان أو العنوان الافتراضي الجديد، حدث الشاشة الرئيسية
           if (addressService.defaultAddress != null) {
