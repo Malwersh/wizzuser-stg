@@ -17,6 +17,10 @@ class LiveActivityService {
     'ORDER_LIVE_ACTIVITY_ENABLED',
     defaultValue: ApiConfig.generalStagingFinance,
   );
+  static const _apiBaseUrl = String.fromEnvironment(
+    'LIVE_ACTIVITY_API_URL',
+    defaultValue: ApiConfig.centralPushApiBaseUrl,
+  );
   static const MethodChannel _methodChannel = MethodChannel(
     'com.wiz.wizuserapp/live_activity',
   );
@@ -321,7 +325,7 @@ class LiveActivityService {
 
     if (authToken == null && guestToken == null) return;
     final uri = Uri.parse(
-      '${ApiConfig.centralPushApiBaseUrl}/live-activity/register',
+      '${_apiBaseUrl}/live-activity/register',
     );
 
     final payload = <String, dynamic>{

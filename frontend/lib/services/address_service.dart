@@ -269,7 +269,11 @@ class EnhancedAddressService extends ChangeNotifier {
         );
         body['idempotency_key'] = key;
         final token = await freshToken();
-        if (token == null || owner() != id || _disposed) return null;
+        if (owner() != id || _disposed) return null;
+        if (token == null || token.isEmpty) {
+          _error = 'انتهت جلسة الدخول. سجّل الدخول مجددًا لحفظ العنوان.';
+          return null;
+        }
         var result = await api.request(
           method: 'POST',
           owner: id,
@@ -285,7 +289,12 @@ class EnhancedAddressService extends ChangeNotifier {
           );
         if (owner() != id || _disposed) return null;
         if (result['success'] != true) {
-          _error = result['message'];
+          _error = switch (result['status']) {
+            401 => 'انتهت جلسة الدخول. سجّل الدخول مجددًا لحفظ العنوان.',
+            403 => 'تعذر حفظ العنوان لهذا الحساب. تحقق من جلسة الدخول.',
+            404 || 405 => 'مسار حفظ العناوين غير متاح حاليًا. احتفظ ببيانات العنوان وأعد المحاولة لاحقًا.',
+            _ => result['message'] ?? 'تعذر تأكيد حفظ العنوان. أعد المحاولة.',
+          };
           return null;
         }
         final created = AddressWriteResult.parse(result, ownerId: id);

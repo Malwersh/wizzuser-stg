@@ -537,7 +537,7 @@ class _AddAddressScreenState extends State<AddAddressScreen> {
             backgroundColor: Colors.green,
           ),
         );
-        Navigator.pop(context, true);
+        Navigator.pop(context, newAddress);
       } else if (mounted) {
         print('❌ فشل في إنشاء العنوان في الشاشة');
         ScaffoldMessenger.of(context).showSnackBar(

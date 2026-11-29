@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:foodapp_user/screens/add_address_screen.dart';
+import 'package:foodapp_user/screens/address_selection_screen.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -53,6 +57,55 @@ AddressCreateRequest request() => AddressCreateRequest(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets('address picker opens the address form and selects the saved result', (
+    tester,
+  ) async {
+    var rows = [row('existing')];
+    final service = EnhancedAddressService(
+      api: AddressBookApi319(client: MockClient((_) async => book(rows, null))),
+      owner: () => 'owner',
+      loggedIn: () => true,
+      freshToken: () async => 'token',
+    );
+    DetailedAddress? selected;
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: service,
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                selected = await Navigator.of(context).push<DetailedAddress>(
+                  MaterialPageRoute(
+                    builder: (_) => const AddressSelectionScreen(
+                      regionId: 'r',
+                      savedOnly: true,
+                    ),
+                  ),
+                );
+              },
+              child: const Text('Open picker'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open picker'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FloatingActionButton, 'إضافة عنوان جديد'));
+    await tester.pumpAndSettle();
+    final form = find.byType(AddAddressScreen);
+    expect(form, findsOneWidget);
+    rows = [...rows, row('new-address')];
+    Navigator.of(tester.element(form)).pop(DetailedAddress.fromJson(rows.last));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تأكيد'));
+    await tester.pumpAndSettle();
+    expect(selected?.id, 'new-address');
+    await tester.pumpWidget(const SizedBox.shrink());
+    service.dispose();
+  });
+
   test(
     'save attempt survives service restart; changes in payload or account cannot reuse another intent',
     () async {

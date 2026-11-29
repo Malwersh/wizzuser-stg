@@ -181,17 +181,8 @@ class PaginatedDishList extends StatelessWidget {
         );
         
         // إذا كان المطعم غير متاح، أظهر رسالة مناسبة ولا تضيف للسلة
-        if (!availabilityStatus.isAvailable) {
-          String errorMessage;
-          
-          if (!availabilityStatus.acceptingOrders) {
-            errorMessage = 'عذراً، هذا المطعم لا يستقبل طلبات جديدة حالياً';
-          } else if (!availabilityStatus.isWithinWorkingHours) {
-            errorMessage = 'عذراً، هذا المطعم مغلق حالياً';
-          } else {
-            errorMessage = availabilityStatus.reasonUnavailable ?? 'عذراً، هذا المطعم غير متاح حالياً';
-          }
-          
+        final errorMessage = availabilityStatus.orderUnavailableMessage;
+        if (errorMessage != null) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Row(
