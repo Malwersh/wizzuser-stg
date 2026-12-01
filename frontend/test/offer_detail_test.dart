@@ -26,7 +26,7 @@ void main() {
                 home: OfferDetailScreen(
                   slide: HomeSlide(
                     standalone: standalone,
-                    id: 's',
+                    id: standalone ? 'o' : 's',
                     title: 'Offer',
                     imageUrl: 'https://example.test/image',
                     imageVersion: '1',
@@ -56,7 +56,7 @@ void main() {
               scrollable: find.byType(Scrollable).first,
             );
             expect(find.text('Burger'), findsOneWidget);
-            await tester.tap(find.text('استخدم العرض وتسوق'));
+            await tester.tap(find.text('تسوّق من المتجر'));
             await tester.pumpAndSettle();
             expect(opened, 'm');
             expect(PendingOffer.current?.offer['id'], 'o');
@@ -69,7 +69,7 @@ void main() {
               request.url.queryParameters[standalone
                   ? 'campaignId'
                   : 'slideId'],
-              's',
+              standalone ? 'o' : 's',
             );
             expect(
               request.url.queryParameters.containsKey(

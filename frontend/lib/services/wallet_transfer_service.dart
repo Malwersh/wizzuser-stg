@@ -15,10 +15,12 @@ class WalletTransferException implements Exception {
 class WalletTransferService {
   static const _baseUrl = String.fromEnvironment(
     'WALLET_TRANSFER_API_URL',
-    defaultValue: ApiConfig.isProduction
-        ? ''
-        : 'https://z14s5f8oxh.execute-api.us-east-1.amazonaws.com/staging',
+    defaultValue:
+        ApiConfig.isProduction
+            ? 'https://44rmfvjxp8.execute-api.us-east-1.amazonaws.com/production'
+            : 'https://z14s5f8oxh.execute-api.us-east-1.amazonaws.com/staging',
   );
+  static bool get available => _baseUrl.isNotEmpty;
   static const productionInboxUrl =
       'https://0mar06hzr1.execute-api.us-east-1.amazonaws.com/production';
 
@@ -29,9 +31,8 @@ class WalletTransferService {
     String? expectedSubject,
   }) async {
     final isInbox = path == 'notifications';
-    final baseUrl = isInbox && ApiConfig.isProduction
-        ? productionInboxUrl
-        : _baseUrl;
+    final baseUrl =
+        isInbox && ApiConfig.isProduction ? productionInboxUrl : _baseUrl;
     if (baseUrl.isEmpty) {
       throw WalletTransferException('خدمة التحويل غير متاحة حاليًا.');
     }

@@ -14,19 +14,24 @@ class PhoneLinkException implements Exception {
 
 class PhoneLinkService {
   final http.Client _client;
+  final String _endpoint;
   final Future<String?> Function() _token;
   final String? Function() _owner;
   PhoneLinkService({
     http.Client? client,
+    String endpoint = baseUrl,
     Future<String?> Function()? token,
     String? Function()? owner,
   }) : _client = client ?? http.Client(),
+       _endpoint = endpoint,
        _token = token ?? SessionService.instance.getToken,
        _owner = owner ?? (() => SessionService.instance.currentUserId);
   static const baseUrl = String.fromEnvironment(
     'PHONE_LINK_API_URL',
     defaultValue:
-        ApiConfig.isProduction ? '' : 'https://mawqyuutz4.execute-api.us-east-1.amazonaws.com/staging',
+        ApiConfig.isProduction
+            ? ''
+            : 'https://mawqyuutz4.execute-api.us-east-1.amazonaws.com/staging',
   );
   Future<Map<String, dynamic>> call(
     String path, [
@@ -54,7 +59,14 @@ class PhoneLinkService {
         'تعذر تجديد الجلسة؛ أعد المحاولة أو سجّل الدخول',
         'AUTH_REQUIRED',
       );
-    final uri = Uri.parse('$baseUrl/phone/$path');
+    final base = Uri.tryParse(_endpoint);
+    if (base == null || !base.hasAuthority || base.scheme != 'https') {
+      throw const PhoneLinkException(
+        'تغيير رقم الهاتف غير متاح حاليًا.',
+        'PHONE_LINK_UNAVAILABLE',
+      );
+    }
+    final uri = Uri.parse('$_endpoint/phone/$path');
     final headers = {
       'Authorization': 'Bearer $token',
       'Content-Type': 'application/json',

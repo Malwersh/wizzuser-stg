@@ -20,6 +20,7 @@ import 'language_settings_screen.dart';
 import 'country_settings_screen.dart';
 import 'delete_account_screen.dart';
 import 'personal_info_screen.dart';
+import 'customer_wallet_screen.dart';
 
 class ImprovedAccountScreen extends StatefulWidget {
   final VoidCallback? onBack;
@@ -214,7 +215,13 @@ class _ImprovedAccountScreenState extends State<ImprovedAccountScreen> {
         onWallet:
             () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => const WalletTransferScreen()),
+              MaterialPageRoute(
+                builder:
+                    (_) =>
+                        CustomerWalletScreen.endpoint.isEmpty
+                            ? const WalletTransferScreen()
+                            : const CustomerWalletScreen(),
+              ),
             ),
         onOrders:
             () => Navigator.push(
