@@ -10,5 +10,7 @@
   "LIVE_ACTIVITY_API_URL": "https://irshf762ek.execute-api.us-east-1.amazonaws.com/production",
   "DELIVERY_QUOTES_ENABLED": "true",
   "COMMERCIAL_PRICING_ENABLED": "true",
-  "ACCOUNT_DELETION_API_URL": "https://fc51ih7d74.execute-api.us-east-1.amazonaws.com/production"
+  "CUSTOMER_WALLET_READ_API_URL": "https://44rmfvjxp8.execute-api.us-east-1.amazonaws.com/production",
+  "ACCOUNT_DELETION_API_URL": "https://fc51ih7d74.execute-api.us-east-1.amazonaws.com/production",
+  "PHONE_LINK_API_URL": "https://z7xjjuys6i.execute-api.us-east-1.amazonaws.com/production"
 }
