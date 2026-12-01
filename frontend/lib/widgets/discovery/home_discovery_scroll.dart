@@ -72,6 +72,8 @@ class _HomeDiscoveryScrollState extends State<HomeDiscoveryScroll> {
                     child: widget.promotion ?? const SizedBox.shrink(),
                   ),
                 ),
+                if (widget.promotion != null)
+                  const SliverToBoxAdapter(child: SizedBox(height: 8)),
                 PinnedHeaderSliver(
                   child: Material(color: Colors.white, child: widget.filters),
                 ),

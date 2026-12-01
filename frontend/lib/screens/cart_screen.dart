@@ -1,3 +1,4 @@
+import '../services/pending_offer.dart';
 import '../widgets/basket_saving_celebration.dart';
 import '../widgets/cart_suggestion_card.dart';
 import '../models/dish.dart';
@@ -333,6 +334,37 @@ class _CartScreenState extends State<CartScreen> {
                   items: appState.cartItems,
                 ),
                 // تفاصيل السلة
+                ListenableBuilder(
+                  listenable: PendingOffer.revision,
+                  builder: (context, _) {
+                    final selection = PendingOffer.current;
+                    if (selection == null ||
+                        selection.automaticDelivery ||
+                        selection.merchantId != _branch(appState) ||
+                        selection.offer['source'] != 'platform' ||
+                        selection.offer['code'] is! String) {
+                      return const SizedBox.shrink();
+                    }
+                    final title = selection.offer['title'];
+                    final minimum = selection.offer['minimumOrder'];
+                    final remaining =
+                        minimum is num ? minimum - appState.cartTotal : 0;
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.local_offer_outlined),
+                      title: Text(
+                        title is String && title.isNotEmpty
+                            ? 'تم اختيار عرض $title'
+                            : 'تم اختيار العرض',
+                      ),
+                      subtitle: Text(
+                        remaining > 0
+                            ? 'أضف ${basketMoney(remaining)} لبلوغ الحد الأدنى.'
+                            : 'يُتحقق من العرض عند الدفع.',
+                      ),
+                    );
+                  },
+                ),
                 _buildCartSummary(context, appState),
                 const SizedBox(height: 20),
               ],

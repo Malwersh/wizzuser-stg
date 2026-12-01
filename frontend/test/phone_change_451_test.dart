@@ -36,6 +36,7 @@ void main() {
     'service refreshes credential and canonicalizes phone at request boundary',
     () async {
       final api = PhoneLinkService(
+        endpoint: 'https://phone.example.test',
         owner: () => 'owner',
         token: () async => 'fresh',
         client: MockClient((r) async {
@@ -51,6 +52,7 @@ void main() {
     'reauthentication is a typed action distinct from losing session',
     () async {
       final api = PhoneLinkService(
+        endpoint: 'https://phone.example.test',
         owner: () => 'owner',
         token: () async => 'fresh',
         client: MockClient(
@@ -77,6 +79,7 @@ void main() {
     String? owner = 'owner';
     final response = Completer<http.Response>();
     final api = PhoneLinkService(
+      endpoint: 'https://phone.example.test',
       owner: () => owner,
       token: () async => 'fresh',
       client: MockClient((_) => response.future),

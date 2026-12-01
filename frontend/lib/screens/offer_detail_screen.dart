@@ -97,7 +97,9 @@ class _OfferDetailScreenState extends State<OfferDetailScreen> {
 
   String _date(dynamic value) {
     final d = DateTime.tryParse(value.toString())?.toLocal();
-    return d == null ? '—' : '${d.day}/${d.month}/${d.year}';
+    return d == null
+        ? '—'
+        : MaterialLocalizations.of(context).formatFullDate(d);
   }
 
   Widget _term(IconData icon, String label, String value) => Expanded(
@@ -122,6 +124,21 @@ class _OfferDetailScreenState extends State<OfferDetailScreen> {
     final offer = data?['offer'] as Map?;
     final merchants = data?['merchants'] as List? ?? [];
     final products = data?['products'] as List? ?? [];
+    final merchantName =
+        merchants
+            .where((entry) => entry['id'] == merchant)
+            .map((entry) => entry['name'] as String?)
+            .firstOrNull;
+    final discountLabel = switch (offer?['type']) {
+      'percentage' => 'خصم ${offer?['value']}٪',
+      'freeDelivery' => 'توصيل مجاني',
+      _ => 'خصم ${offer?['value']} د.ع',
+    };
+    final description = offer?['description']?.toString().trim() ?? '';
+    final repeatsDiscount =
+        description.replaceAll(RegExp(r'[\s٪%]'), '') ==
+        discountLabel.replaceAll(RegExp(r'[\s٪%]'), '');
+
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -173,6 +190,7 @@ class _OfferDetailScreenState extends State<OfferDetailScreen> {
                       (offer['imageUrl'] as String?)?.isNotEmpty == true
                           ? offer['imageUrl'] as String
                           : widget.slide.imageUrl,
+                      height: 160,
                       fit: BoxFit.contain,
                       errorBuilder:
                           (_, _, _) => const SizedBox(
@@ -192,28 +210,27 @@ class _OfferDetailScreenState extends State<OfferDetailScreen> {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Text(
-                      offer['description'] ?? '',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        height: 1.6,
-                        color: discoveryInk,
+                  if (description.isNotEmpty && !repeatsDiscount)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Text(
+                        description,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          height: 1.6,
+                          color: discoveryInk,
+                        ),
                       ),
                     ),
-                  ),
                   const SizedBox(height: 12),
                   Text(
-                    offer['type'] == 'percentage'
-                        ? 'خصم ${offer['value']}%'
-                        : offer['type'] == 'freeDelivery'
-                        ? 'توصيل مجاني'
-                        : 'خصم ${offer['value']} د.ع',
+                    merchantName != null && merchants.length == 1
+                        ? '$discountLabel لدى $merchantName'
+                        : discountLabel,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 32,
+                      fontSize: 23,
                       fontWeight: FontWeight.w900,
                       color: discoveryInk,
                     ),
@@ -261,7 +278,9 @@ class _OfferDetailScreenState extends State<OfferDetailScreen> {
                     ),
                   if (offer['perCustomerLimit'] != null)
                     Text(
-                      'عدد الاستخدامات لكل عميل: ${offer['perCustomerLimit']}',
+                      offer['perCustomerLimit'] == 1
+                          ? 'يمكنك استخدام العرض مرة واحدة.'
+                          : 'يمكنك استخدام العرض حتى ${offer['perCustomerLimit']} مرات.',
                     ),
                   if (offer['applicability'] == 'specificItems' ||
                       offer['applicability'] == 'specificCategories')
@@ -269,7 +288,7 @@ class _OfferDetailScreenState extends State<OfferDetailScreen> {
                       'الخصم على المنتجات المشمولة فقط. باقي المنتجات بسعرها المعتاد.',
                     ),
                   const Text(
-                    'يتم التحقق من الأهلية وحساب الخصم النهائي عند إتمام الطلب. لا يجمع مع عرض آخر.',
+                    'يُحسب الخصم النهائي عند الدفع حسب الأهلية. لا يُجمع مع عرض آخر.',
                   ),
                   const Divider(height: 32),
                   const Text('اختر المتجر لعرض المنتجات المشمولة'),
@@ -301,39 +320,59 @@ class _OfferDetailScreenState extends State<OfferDetailScreen> {
               ? SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: discoveryGold,
-                      foregroundColor: discoveryInk,
-                      minimumSize: const Size.fromHeight(50),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(18),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: discoveryGold,
+                          foregroundColor: discoveryInk,
+                          minimumSize: const Size.fromHeight(50),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                        ),
+                        onPressed:
+                            products.isEmpty
+                                ? null
+                                : () async {
+                                  if (scope != contextKey() ||
+                                      !DateTime.parse(
+                                        offer['endAt'],
+                                      ).isAfter(DateTime.now())) {
+                                    await load(merchantId: merchant);
+                                    return;
+                                  }
+                                  PendingOffer.select(
+                                    PendingOffer(
+                                      widget.slide.standalone &&
+                                              widget.slide.id ==
+                                                  widget.slide.targetId
+                                          ? ''
+                                          : widget.slide.id,
+                                      merchant!,
+                                      Map<String, dynamic>.from(offer),
+                                      DateTime.parse(offer['endAt']),
+                                    ),
+                                  );
+                                  await widget.openMerchant(merchant!);
+                                },
+                        child: Text(
+                          merchantName != null && merchants.length == 1
+                              ? 'تسوّق من $merchantName'
+                              : 'استخدم العرض وتسوق',
+                        ),
                       ),
-                    ),
-                    onPressed:
-                        products.isEmpty
-                            ? null
-                            : () async {
-                              if (scope != contextKey() ||
-                                  !DateTime.parse(
-                                    offer['endAt'],
-                                  ).isAfter(DateTime.now())) {
-                                await load(merchantId: merchant);
-                                return;
-                              }
-                              PendingOffer.select(
-                                PendingOffer(
-                                  widget.slide.standalone && widget.slide.id == widget.slide.targetId
-                                      ? ''
-                                      : widget.slide.id,
-                                  merchant!,
-                                  Map<String, dynamic>.from(offer),
-                                  DateTime.parse(offer['endAt']),
-                                ),
-                              );
-                              await widget.openMerchant(merchant!);
-                            },
-                    child: const Text('استخدم العرض وتسوق'),
+                      if (products.isNotEmpty)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 8),
+                          child: Text(
+                            'سنحاول تطبيق العرض تلقائيًا عند الدفع إذا كان طلبك مؤهلًا.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               )
