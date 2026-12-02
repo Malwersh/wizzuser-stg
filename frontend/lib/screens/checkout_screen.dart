@@ -79,9 +79,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final selectedPoint = BrowsingLocationService.instance.selection;
     setState(() => _identityTransition = true);
     try {
-      final snapshot = previousAccount == null
-          ? appState.cart.captureGuestCheckout()
-          : appState.cart.captureAccountCheckout();
+      final snapshot =
+          previousAccount == null
+              ? appState.cart.captureGuestCheckout()
+              : appState.cart.captureAccountCheckout();
       final done = await Navigator.push<bool>(
         context,
         MaterialPageRoute(
@@ -96,7 +97,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       final account = SessionService.instance.currentUserId!;
       await appState.waitForCheckoutCartIdentity();
       if (!mounted) return;
-      var restored = await appState.cart.restoreGuestCheckout(snapshot, account);
+      var restored = await appState.cart.restoreGuestCheckout(
+        snapshot,
+        account,
+      );
       if (!mounted) return;
       if (restored == GuestCheckoutCartResult.conflict) {
         final replace = await showModalBottomSheet<bool>(
@@ -663,7 +667,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       IraqiDeliveryDetails.meaningful(_selectedAddress!.neighborhood) &&
       IraqiDeliveryDetails.meaningful(_selectedAddress!.landmark);
   PaymentMethod _selectedPaymentMethod = PaymentMethod.cash;
-  String _deliveryInstructions = '';
+  String get _deliveryInstructions => _instructionsController.text.trim();
   int _driverTipIqd = 0;
   bool _isLoading = false;
   bool _preparingReview = false;
@@ -707,6 +711,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   String _userExistingPhone = '';
 
   final TextEditingController _instructionsController = TextEditingController();
+  final _restaurantNotesController = TextEditingController();
   final TextEditingController _guestNameController = TextEditingController();
   final TextEditingController _guestPhoneController = TextEditingController();
   final TextEditingController _guestEmailController = TextEditingController();
@@ -1510,6 +1515,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _quotedCheckout.removeListener(_quoteChanged);
     _quotedCheckout.dispose();
     _instructionsController.dispose();
+    _restaurantNotesController.dispose();
     _guestNameController.dispose();
     _guestPhoneController.dispose();
     _guestEmailController.dispose();
@@ -1905,7 +1911,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                     const SizedBox(height: 10),
                                     _buildPaymentSection(),
                                     const SizedBox(height: 12),
-                                    _buildInstructionsSection(),
+                                    _buildInstructionsSection(
+                                      title: 'ملاحظة للمطعم',
+                                      hint: 'مثال: يرجى وضع الصلصة جانباً',
+                                      controller: _restaurantNotesController,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    _buildInstructionsSection(
+                                      title: 'ملاحظة للسائق',
+                                      hint:
+                                          'مثال: يرجى الاتصال عند الوصول إلى الباب',
+                                      controller: _instructionsController,
+                                    ),
                                     if (ApiConfig.commercialPricingEnabled) ...[
                                       const SizedBox(height: 12),
                                       DriverTipSelector(
@@ -2899,7 +2916,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  Widget _buildInstructionsSection() => Container(
+  Widget _buildInstructionsSection({
+    required String title,
+    required String hint,
+    required TextEditingController controller,
+  }) => Container(
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
       color: Colors.white,
@@ -2909,21 +2930,25 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Row(
+        Row(
           children: [
-            Icon(Icons.notes_rounded, size: 22, color: AppColors.secondaryDark),
-            SizedBox(width: 10),
+            const Icon(
+              Icons.notes_rounded,
+              size: 22,
+              color: AppColors.secondaryDark,
+            ),
+            const SizedBox(width: 10),
             Expanded(
               child: Text(
-                'ملاحظة للسائق',
-                style: TextStyle(
+                title,
+                style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
                   color: AppColors.secondaryDark,
                 ),
               ),
             ),
-            Text(
+            const Text(
               'اختياري',
               style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
@@ -2931,14 +2956,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
         const SizedBox(height: 12),
         TextField(
-          controller: _instructionsController,
+          controller: controller,
           minLines: 2,
           maxLines: 3,
           maxLength: 500,
-          decoration: deliveryFieldDecoration(
-            'مثال: يرجى الاتصال عند الوصول إلى الباب',
-          ),
-          onChanged: (value) => _deliveryInstructions = value,
+          decoration: deliveryFieldDecoration(hint),
         ),
       ],
     ),
@@ -3671,6 +3693,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         cartItems: appState.cartItems,
         deliveryAddress: _selectedAddress!,
         paymentMethod: _selectedPaymentMethod,
+        restaurantNotes: _restaurantNotesController.text.trim(),
         deliveryInstructions:
             _deliveryInstructions.isEmpty ? null : _deliveryInstructions,
         deliveryFee: _quotesEnabled ? _quotedCheckout.quote!.fee : 10.0,

@@ -225,6 +225,7 @@ class OrderModel {
   final String? driverId;
   final String? driverName;
   final String? driverPhone;
+  final String? driverPhotoUrl;
   final String? vehicleType;
   final String? vehiclePlate;
 
@@ -268,6 +269,7 @@ class OrderModel {
     this.driverReplacementSearch = false,
     this.driverId,
     this.driverName,
+    this.driverPhotoUrl,
     this.driverPhone,
     this.vehicleType,
     this.vehiclePlate,
@@ -346,6 +348,7 @@ class OrderModel {
           (json['driver_id'] ?? json['driverId'] ?? json['assignedDriverId']) == null &&
           ['ready_for_pickup', 'ready', 'reassigning'].contains(json['status']),
       driverId: json['driver_id'] ?? json['driverId'],
+      driverPhotoUrl: json['driverPhotoUrl'] as String?,
       driverName: json['driver_name'] ?? json['driverName'] ?? json['name'],
       driverPhone: json['driver_phone'] ?? json['driverPhone'],
       vehicleType: json['vehicle_type'] ?? json['vehicleType'],
@@ -500,6 +503,7 @@ class OrderModel {
       driverReplacementSearch: driverReplacementSearch && driverId == null && [OrderStatus.ready,OrderStatus.readyForPickup,OrderStatus.reassigning].contains(status ?? this.status),
       driverId: driverId,
       driverName: driverName,
+      driverPhotoUrl: driverPhotoUrl,
       driverPhone: driverPhone,
       vehicleType: vehicleType,
       vehiclePlate: vehiclePlate,

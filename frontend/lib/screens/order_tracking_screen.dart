@@ -671,9 +671,20 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
       ),
       child: Row(
         children: [
-          const CircleAvatar(
-            backgroundColor: Color(0xFFEEF2F8),
-            child: Icon(Icons.delivery_dining, color: Color(0xFF00296B)),
+          CircleAvatar(
+            backgroundColor: const Color(0xFFEEF2F8),
+            child: o.driverPhotoUrl == null
+                ? const Icon(Icons.delivery_dining, color: Color(0xFF00296B))
+                : ClipOval(
+                    child: Image.network(
+                      o.driverPhotoUrl!,
+                      width: 40,
+                      height: 40,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const Icon(
+                          Icons.delivery_dining, color: Color(0xFF00296B)),
+                    ),
+                  ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -724,8 +735,8 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
       OrderStatus.arrivedAtCustomer,
     ];
 
-    final hasDriverInfo =
-        _order!.driverName != null || _order!.vehicleType != null;
+    final hasDriverInfo = _order!.driverName != null ||
+        _order!.vehicleType != null || _order!.driverPhotoUrl != null;
     final shouldShow = driverStatuses.contains(_order!.status) && hasDriverInfo;
 
     debugPrint('🚗 _shouldShowDriverInfo check:');
