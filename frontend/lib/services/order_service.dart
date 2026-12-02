@@ -56,6 +56,7 @@ class OrderService extends ChangeNotifier {
     Map<String, dynamic>? initialCommercialPreview,
     double taxRate = 0.0,
     double discount = 0.0,
+    String? restaurantNotes,
     String? deliveryInstructions,
     String? promoCode,
     String? platformDiscountId,
@@ -209,6 +210,8 @@ class OrderService extends ChangeNotifier {
         'tip': driverTipIqd,
         'taxRate': taxRate,
         'discount': discount,
+        if (restaurantNotes?.trim().isNotEmpty == true)
+          'notes': restaurantNotes!.trim(),
         'deliveryInstructions': deliveryInstructions,
         'promoCode': promoCode,
         if (platformDiscountId != null)
@@ -732,7 +735,9 @@ class OrderService extends ChangeNotifier {
     try {
       final response = await http
           .get(
-            Uri.parse('${ApiConfig.platformBenefitsBaseUrl}/promo-codes/active').replace(
+            Uri.parse(
+              '${ApiConfig.platformBenefitsBaseUrl}/promo-codes/active',
+            ).replace(
               queryParameters: {
                 if (SessionService.instance.isLoggedIn)
                   'userId': SessionService.instance.currentUserId!,
@@ -848,7 +853,9 @@ class OrderService extends ChangeNotifier {
     try {
       final response = await http
           .post(
-            Uri.parse('${ApiConfig.platformBenefitsBaseUrl}/promo-codes/validate'),
+            Uri.parse(
+              '${ApiConfig.platformBenefitsBaseUrl}/promo-codes/validate',
+            ),
             headers: {
               'Content-Type': 'application/json',
               'Accept': 'application/json',
@@ -935,7 +942,9 @@ class OrderService extends ChangeNotifier {
     try {
       final response = await http
           .get(
-            Uri.parse('${ApiConfig.platformBenefitsBaseUrl}/business/$storeId/discounts').replace(
+            Uri.parse(
+              '${ApiConfig.platformBenefitsBaseUrl}/business/$storeId/discounts',
+            ).replace(
               queryParameters: {
                 if (SessionService.instance.isLoggedIn)
                   'userId': SessionService.instance.currentUserId!,

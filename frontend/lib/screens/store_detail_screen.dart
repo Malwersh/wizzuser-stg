@@ -117,12 +117,16 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
   // ساعات العمل
   BusinessWorkingHours? _workingHours;
   String? _freshRating;
+  String? _fullStoreAddress;
+  final _storeInfoRevision = ValueNotifier(0);
   String? _freshReviewCount;
   Future<void> _refreshRating() async {
     final business = await BusinessService.getBusinessDetails(widget.store.id);
     if (!mounted || business == null) return;
     setState(() {
       _freshRating = business.ratingString;
+      _fullStoreAddress = business.fullStoreAddress;
+      _storeInfoRevision.value++;
       _freshReviewCount = business.reviewCount?.toString() ?? '';
     });
   }
@@ -148,8 +152,6 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
   final RestaurantAvailabilityService _availabilityService =
       RestaurantAvailabilityService.instance;
   RestaurantAvailabilityStatus? _availabilityStatus;
-  String?
-  _currentWeekdayFromBackend; // 🔥 اليوم الحالي من Backend (timezone المطعم)
 
   // SubscriptionManager للتحديثات من Polling (بدون WebSocket)
   final SubscriptionManager _subscriptionManager = SubscriptionManager.instance;
@@ -258,6 +260,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     WidgetsBinding.instance.removeObserver(this);
     _tabController?.dispose();
     _scrollCtrl.dispose();
+    _storeInfoRevision.dispose();
     _statusRefreshTimer?.cancel();
     _menuPriceRefresh?.cancel();
     _businessStatusSubscription?.cancel();
@@ -490,6 +493,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
             developer.log('⚠️ لا توجد ساعات عمل محددة للمطعم');
           }
           _loadingWorkingHours = false;
+          _storeInfoRevision.value++;
         });
 
         if (_workingHours?.hasWorkingHours == true) {
@@ -503,6 +507,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
       if (mounted) {
         setState(() {
           _loadingWorkingHours = false;
+          _storeInfoRevision.value++;
           // في حالة الخطأ، ننشئ كائن فارغ
           _workingHours = BusinessWorkingHours(
             businessId: widget.store.id,
@@ -1536,9 +1541,10 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder:
-          (context) => StatefulBuilder(
+          (context) => ListenableBuilder(
+            listenable: _storeInfoRevision,
             builder:
-                (context, setSheetState) => Container(
+                (context, _) => Container(
                   constraints: BoxConstraints(
                     maxHeight: MediaQuery.of(context).size.height * 0.85,
                   ),
@@ -1647,11 +1653,12 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                                   );
                                 },
                               ),
-                              if (widget.store.address.isNotEmpty)
+                              if ((_fullStoreAddress ?? widget.store.address)
+                                  .isNotEmpty)
                                 _buildInfoRow(
                                   Icons.location_on,
                                   'العنوان',
-                                  widget.store.address,
+                                  _fullStoreAddress ?? widget.store.address,
                                 ),
                               if (widget.store.category != null)
                                 _buildInfoRow(
@@ -1665,7 +1672,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                               const SizedBox(height: 24),
 
                               // قسم ساعات العمل المحسن
-                              _buildEnhancedWorkingHoursSection(setSheetState),
+                              _buildEnhancedWorkingHoursSection(),
 
                               const SizedBox(height: 20),
                             ],
@@ -1881,7 +1888,9 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     final offers = <String, StoreOffer>{
       for (final discount in _menuOffers)
         if (discount.discountId.isNotEmpty)
-          'merchant:${discount.discountId}': StoreOffer.fromMerchantDiscount(discount),
+          'merchant:${discount.discountId}': StoreOffer.fromMerchantDiscount(
+            discount,
+          ),
     };
     for (final offer in _interfaceLayout?.offers ?? const <StoreOffer>[]) {
       offers[offer.key] = offer;
@@ -1893,6 +1902,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     }
     return offers.values.toList();
   }
+
   Widget _buildOfferSlot(InterfaceSection section) {
     final oldTitle = [
       'عروض الطلب',
@@ -2130,7 +2140,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     );
   }
 
-  Widget _buildEnhancedWorkingHoursSection(StateSetter setSheetState) {
+  Widget _buildEnhancedWorkingHoursSection() {
     // إذا كان يتم تحميل البيانات
     if (_loadingWorkingHours) {
       return Container(
@@ -2192,25 +2202,12 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
       );
     }
 
-    // تحديد الحالة الحالية
-    bool? isWithinWorkingHours;
-    String currentStatusText = '';
-
-    if (_availabilityStatus != null) {
-      isWithinWorkingHours = _availabilityStatus!.isWithinWorkingHours;
-      currentStatusText =
-          isWithinWorkingHours == true
-              ? _getWorkingHoursStatusText()
-              : 'مغلق حالياً';
-    } else if (_workingHours?.hasWorkingHours == true) {
-      final statusInfo = _workingHours!.statusInfo;
-      isWithinWorkingHours = statusInfo['isOpen'] as bool;
-      currentStatusText = statusInfo['text'] as String;
-    }
-
-    // تحديد أيقونة الحالة الحالية
-    IconData currentStatusIcon =
-        isWithinWorkingHours == true ? Icons.check_circle : Icons.cancel;
+    final availability = _availabilityStatus;
+    final isOpen =
+        availability?.isAvailable == true &&
+        availability?.statusCheckFailed != true;
+    final currentStatusText = _workingHoursStatusText();
+    final currentStatusIcon = isOpen ? Icons.check_circle : Icons.info_outline;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2246,10 +2243,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
             children: [
               Icon(
                 currentStatusIcon,
-                color:
-                    isWithinWorkingHours == true
-                        ? AppColors.secondary
-                        : AppColors.primary,
+                color: isOpen ? AppColors.secondary : AppColors.primary,
                 size: 20,
               ),
               const SizedBox(width: 12),
@@ -2273,10 +2267,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
-                        color:
-                            isWithinWorkingHours == true
-                                ? AppColors.secondary
-                                : AppColors.primary,
+                        color: isOpen ? AppColors.secondary : AppColors.primary,
                       ),
                     ),
                   ],
@@ -2331,15 +2322,11 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                         Divider(height: 1, color: Colors.grey[200]),
                 itemBuilder: (context, index) {
                   final dayHours = _workingHours!.sortedWorkingHours[index];
-                  // 🔥 استخدام اليوم الحالي من Backend (timezone المطعم) بدلاً من DateTime.now()
                   final isToday =
-                      _currentWeekdayFromBackend != null
-                          ? dayHours.weekday.toLowerCase() ==
-                              _currentWeekdayFromBackend!.toLowerCase()
-                          : dayHours.weekday.toLowerCase() ==
-                              _getCurrentWeekday(
-                                DateTime.now().weekday,
-                              ).toLowerCase();
+                      dayHours.weekday.toLowerCase() ==
+                      _getDayNameFromWeekday(
+                        baghdadStoreTime().weekday,
+                      ).toLowerCase();
 
                   String displayText = 'غير متاح';
                   bool isDayClosed = false;
@@ -2459,102 +2446,25 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     );
   }
 
-  String _getCurrentWeekday(int weekday) {
-    switch (weekday) {
-      case 1:
-        return 'Monday';
-      case 2:
-        return 'Tuesday';
-      case 3:
-        return 'Wednesday';
-      case 4:
-        return 'Thursday';
-      case 5:
-        return 'Friday';
-      case 6:
-        return 'Saturday';
-      case 7:
-        return 'Sunday';
-      default:
-        return 'Monday';
+  String _workingHoursStatusText() {
+    final status = _availabilityStatus;
+    if (status == null || status.statusCheckFailed) {
+      return 'تعذر التحقق من حالة استقبال الطلبات';
     }
+    if (!status.isAvailable) {
+      if (!status.isWithinWorkingHours) return 'مغلق حالياً';
+      return 'لا يستقبل الطلبات حالياً';
+    }
+    final day = _getDayNameFromWeekday(baghdadStoreTime().weekday);
+    final closing =
+        status.workingHours[day]?.closing ??
+        _workingHours?.todayWorkingHours?.closing;
+    if (closing == null || !RegExp(r'^\d{2}:\d{2}$').hasMatch(closing)) {
+      return 'مفتوح ويستقبل الطلبات';
+    }
+    return 'مفتوح حتى ${_formatTimeTo12Hour(closing)}';
   }
 
-  /// تحديد نص حالة ساعات العمل بناءً على البيانات المتوفرة
-  String _getWorkingHoursStatusText() {
-    try {
-      // 🔥 استخدام isWithinWorkingHours من _availabilityStatus (محسوب في Backend بـ timezone المطعم)
-      // بدلاً من الحساب المحلي الذي يستخدم timezone الجهاز
-      final isWithinWorkingHoursFromAPI =
-          _availabilityStatus?.isWithinWorkingHours ?? false;
-
-      // 🔥 أولوية عليا: استخدام بيانات _workingHours من API (البيانات الصحيحة)
-      if (_workingHours != null && _workingHours!.hasWorkingHours) {
-        final todayWorkingHours = _workingHours!.todayWorkingHours;
-
-        // فحص إذا كان اليوم له ساعات عمل صحيحة
-        if (todayWorkingHours != null &&
-            todayWorkingHours.isWorkingDay &&
-            todayWorkingHours.opening.isNotEmpty &&
-            todayWorkingHours.closing.isNotEmpty &&
-            todayWorkingHours.opening != 'none' &&
-            todayWorkingHours.closing != 'none' &&
-            todayWorkingHours.opening != 'closed' &&
-            todayWorkingHours.closing != 'closed') {
-          // 🔥 استخدام الحساب من Backend بدلاً من الحساب المحلي
-          // لأن Backend يستخدم timezone المطعم وليس timezone الجهاز
-          if (isWithinWorkingHoursFromAPI) {
-            // المطعم مفتوح الآن - اعرض وقت الإغلاق
-            final closingTime = _formatTimeTo12Hour(todayWorkingHours.closing);
-            return 'مفتوح حتى $closingTime';
-          } else {
-            // المطعم مغلق الآن - اعرض وقت الفتح القادم
-            final openingTime = _formatTimeTo12Hour(todayWorkingHours.opening);
-            return 'مغلق - يفتح الساعة $openingTime';
-          }
-        } else {
-          // اليوم مغلق - لا توجد ساعات عمل صحيحة
-          return 'مغلق';
-        }
-      }
-
-      // احتياطي: إذا لم تتوفر بيانات API، استخدم _availabilityStatus
-      if (_availabilityStatus != null &&
-          _availabilityStatus!.workingHours.isNotEmpty) {
-        final now = DateTime.now();
-        final dayName = _getDayNameFromWeekday(now.weekday);
-        final todayHours = _availabilityStatus!.workingHours[dayName];
-
-        if (todayHours != null) {
-          // فحص إذا كان اليوم مغلق
-          if (todayHours.opening.isEmpty ||
-              todayHours.closing.isEmpty ||
-              todayHours.opening == 'none' ||
-              todayHours.closing == 'none' ||
-              todayHours.opening == 'closed' ||
-              todayHours.closing == 'closed') {
-            return 'مغلق';
-          }
-
-          // 🔥 استخدام الحساب من Backend (نفس المنطق في الجزء الرئيسي)
-          if (isWithinWorkingHoursFromAPI) {
-            final closingTime = _formatTimeTo12Hour(todayHours.closing);
-            return 'مفتوح حتى $closingTime';
-          } else {
-            final openingTime = _formatTimeTo12Hour(todayHours.opening);
-            return 'مغلق - يفتح الساعة $openingTime';
-          }
-        }
-      }
-
-      return 'ساعات العمل غير محددة';
-    } catch (e) {
-      developer.log('❌ خطأ في تحديد نص حالة ساعات العمل: $e');
-      return 'ساعات العمل غير محددة';
-    }
-  }
-
-  /// تحويل رقم اليوم إلى اسم اليوم بالإنجليزية (بأحرف كبيرة تطابق تنسيق API)
   String _getDayNameFromWeekday(int weekday) {
     switch (weekday) {
       case DateTime.monday:
@@ -2613,6 +2523,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
       if (mounted) {
         setState(() {
           _availabilityStatus = availabilityStatus;
+          _storeInfoRevision.value++;
         });
 
         developer.log(
@@ -2624,6 +2535,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
       if (mounted) {
         setState(() {
           _availabilityStatus = null;
+          _storeInfoRevision.value++;
         });
 
         developer.log('⚠️ حالة التوفر غير معروفة بعد فشل التحقق');
@@ -2723,7 +2635,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
           });
 
           // تحديد حالة isWithinWorkingHours الجديدة
-          final now = DateTime.now();
+          final now = baghdadStoreTime();
           final currentDayName = _getDayNameFromWeekday(now.weekday);
           bool newIsWithinWorkingHours = true;
 
@@ -2793,6 +2705,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
           // تطبيق التحديث فورياً
           setState(() {
             _availabilityStatus = newAvailabilityStatus;
+            _storeInfoRevision.value++;
           });
 
           developer.log('✅ تم تحديث فوري لحالة isClosed في StoreDetailScreen:');
@@ -2840,11 +2753,6 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
           );
           developer.log('   - currentWeekday: $currentWeekday'); // 🔥 debug
 
-          // 🔥 حفظ اليوم الحالي من Backend
-          if (currentWeekday != null) {
-            _currentWeekdayFromBackend = currentWeekday;
-          }
-
           // تحديث مباشر بدون طلب شبكة اعتماداً على البيانات المرسلة من خدمة polling
           // 🔥 استخدام isAvailableNow كمصدر رئيسي للحقيقة
           final effectiveIsAvailable =
@@ -2889,6 +2797,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
 
           setState(() {
             _availabilityStatus = updatedStatus;
+            _storeInfoRevision.value++;
           });
           // تعطيل SnackBar المزعجة - فقط تحديث UI
           // _showBusinessStatusUpdateNotification(updateData);
@@ -2948,6 +2857,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
 
           setState(() {
             _availabilityStatus = newAvailabilityStatus;
+            _storeInfoRevision.value++;
           });
         }
       }

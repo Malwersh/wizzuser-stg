@@ -149,14 +149,14 @@ class BusinessModel {
       address: addressString,
       businessAddress: parsedAddress,
       businessPhotoUrl: [
-        json['businessPhotoUrl'],
-        json['business_photo_url'],
-        json['logoUrl'],
-        json['imageUrl'],
-      ].whereType<String>().map((url) => url.trim()).firstWhere(
-        (url) => url.isNotEmpty,
-        orElse: () => '',
-      ),
+            json['businessPhotoUrl'],
+            json['business_photo_url'],
+            json['logoUrl'],
+            json['imageUrl'],
+          ]
+          .whereType<String>()
+          .map((url) => url.trim())
+          .firstWhere((url) => url.isNotEmpty, orElse: () => ''),
       businessTypeId:
           json['businessTypeId']?.toString() ??
           json['business_type_id']?.toString(),
@@ -193,6 +193,11 @@ class BusinessModel {
               ? double.tryParse(json['longitude'].toString())
               : null,
       metadata: {
+        'fullStoreAddress':
+            json['address'] is Map
+                ? json['address']['fullAddress'] ??
+                    json['address']['full_address']
+                : json['fullAddress'] ?? json['full_address'],
         'publishedCuisineIds':
             json['publishedCuisineIds'] ??
             json['metadata']?['publishedCuisineIds'] ??
@@ -308,6 +313,11 @@ class BusinessModel {
       return businessAddress!.getFormattedAddress();
     }
     return address;
+  }
+
+  String? get fullStoreAddress {
+    final value = metadata?['fullStoreAddress'];
+    return value is String && value.trim().isNotEmpty ? value.trim() : null;
   }
 
   String get shortAddress {
