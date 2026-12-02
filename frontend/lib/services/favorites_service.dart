@@ -7,36 +7,48 @@ import '../config/api_config.dart';
 /// خدمة إدارة المفضلة - تتصل بـ API المفضلة المنشور في AWS
 class FavoritesService {
   static String get _baseUrl {
-    final url = ApiConfig.baseUrl;
+    final url =
+        ApiConfig.isProduction
+            ? 'https://mdqlmnqahc.execute-api.us-east-1.amazonaws.com/production'
+            : ApiConfig.baseUrl;
     if (url.isEmpty) {
       throw StateError('Missing API_URL (dart-define)');
     }
     return url;
   }
 
-  static Future<String?> _getAuthToken() async {
-    try {
-      final accessToken = SessionService.instance.accessToken;
-      if (accessToken != null &&
-          accessToken.isNotEmpty &&
-          accessToken != 'placeholder_access_token') {
-        return accessToken;
-      }
-    } catch (_) {
-      // Ignore and fall back to idToken
-    }
-
-    try {
-      final idToken = await SessionService.instance.idToken;
-      if (idToken != null && idToken.isNotEmpty && idToken != 'temp_token') {
-        return idToken;
-      }
-    } catch (_) {
-      // Ignore
-    }
-
-    return null;
+  static Future<({String userId, String token})?> _captureAccount() async {
+    final session = SessionService.instance;
+    final userId = session.currentUserId;
+    if (userId == null || session.currentUser == null) return null;
+    final token = await session.getToken();
+    if (token == null || session.currentUserId != userId) return null;
+    return (userId: userId, token: token);
   }
+
+  static Uri _url(
+    String userId, {
+    List<String> suffix = const [],
+    Map<String, String>? query,
+  }) {
+    final base = Uri.parse(_baseUrl);
+    return base.replace(
+      pathSegments: [
+        ...base.pathSegments.where((segment) => segment.isNotEmpty),
+        'users',
+        userId,
+        'favorites',
+        ...suffix,
+      ],
+      queryParameters: query,
+    );
+  }
+
+  static const _signedOut = <String, dynamic>{
+    'success': false,
+    'code': 'AUTH_REQUIRED',
+    'error': 'يجب تسجيل الدخول أولاً',
+  };
 
   /// إضافة مطعم للمفضلة
   static Future<Map<String, dynamic>> addToFavorites({
@@ -51,21 +63,11 @@ class FavoritesService {
         name: 'FAVORITES_SERVICE',
       );
 
-      // الحصول على معلومات المستخدم
-      final userData = await SessionService.instance.currentUser;
-      final token = await _getAuthToken();
+      final account = await _captureAccount();
+      if (account == null) return _signedOut;
+      final (:userId, :token) = account;
 
-      if (userData == null || token == null) {
-        return {'success': false, 'error': 'يجب تسجيل الدخول أولاً'};
-      }
-
-      final userId =
-          userData['userId'] ?? userData['user_id'] ?? userData['email'];
-      if (userId == null) {
-        return {'success': false, 'error': 'معرف المستخدم غير موجود'};
-      }
-
-      final url = Uri.parse('$_baseUrl/users/$userId/favorites');
+      final url = _url(userId);
 
       final requestBody = {
         'businessId': businessId,
@@ -74,9 +76,6 @@ class FavoritesService {
         'businessCategory': businessCategory,
         'favoriteType': 'restaurant',
       };
-
-      developer.log('📡 طلب إضافة مفضلة: $url', name: 'FAVORITES_SERVICE');
-      developer.log('📝 بيانات الطلب: $requestBody', name: 'FAVORITES_SERVICE');
 
       final response = await http
           .post(
@@ -87,7 +86,8 @@ class FavoritesService {
             },
             body: jsonEncode(requestBody),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 25));
+      if (SessionService.instance.currentUserId != userId) return _signedOut;
 
       developer.log(
         '📊 إضافة مفضلة - الحالة: ${response.statusCode}',
@@ -106,14 +106,23 @@ class FavoritesService {
           'data': responseData['data'],
         };
       } else {
-        final errorData = jsonDecode(response.body);
+        final decoded = jsonDecode(response.body);
+        final rawCode = decoded is Map ? decoded['code'] : null;
+        final code =
+            rawCode is String && RegExp(r'^[A-Z_]{1,80}$').hasMatch(rawCode)
+                ? rawCode
+                : null;
         developer.log(
-          '❌ فشل في إضافة المفضلة: ${errorData['message']}',
+          'Favorite save rejected: HTTP ${response.statusCode}, code=${code ?? 'UNKNOWN'}',
           name: 'FAVORITES_SERVICE',
         );
         return {
           'success': false,
-          'error': errorData['message'] ?? 'فشل في إضافة المفضلة',
+          if (code != null) 'code': code,
+          'error':
+              decoded is Map && decoded['message'] is String
+                  ? decoded['message']
+                  : 'فشل في إضافة المفضلة',
         };
       }
     } catch (e) {
@@ -132,23 +141,11 @@ class FavoritesService {
         name: 'FAVORITES_SERVICE',
       );
 
-      // الحصول على معلومات المستخدم
-      final userData = await SessionService.instance.currentUser;
-      final token = await _getAuthToken();
+      final account = await _captureAccount();
+      if (account == null) return _signedOut;
+      final (:userId, :token) = account;
 
-      if (userData == null || token == null) {
-        return {'success': false, 'error': 'يجب تسجيل الدخول أولاً'};
-      }
-
-      final userId =
-          userData['userId'] ?? userData['user_id'] ?? userData['email'];
-      if (userId == null) {
-        return {'success': false, 'error': 'معرف المستخدم غير موجود'};
-      }
-
-      final url = Uri.parse('$_baseUrl/users/$userId/favorites/$favoriteId');
-
-      developer.log('📡 طلب إزالة مفضلة: $url', name: 'FAVORITES_SERVICE');
+      final url = _url(userId, suffix: [favoriteId]);
 
       final response = await http
           .delete(
@@ -158,7 +155,8 @@ class FavoritesService {
               'Authorization': 'Bearer $token',
             },
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 25));
+      if (SessionService.instance.currentUserId != userId) return _signedOut;
 
       developer.log(
         '📊 إزالة مفضلة - الحالة: ${response.statusCode}',
@@ -197,25 +195,11 @@ class FavoritesService {
     try {
       developer.log('📋 جلب قائمة المفضلة للمستخدم', name: 'FAVORITES_SERVICE');
 
-      // الحصول على معلومات المستخدم
-      final userData = await SessionService.instance.currentUser;
-      final token = await _getAuthToken();
+      final account = await _captureAccount();
+      if (account == null) return _signedOut;
+      final (:userId, :token) = account;
 
-      if (userData == null || token == null) {
-        return {'success': false, 'error': 'يجب تسجيل الدخول أولاً'};
-      }
-
-      final userId =
-          userData['userId'] ?? userData['user_id'] ?? userData['email'];
-      if (userId == null) {
-        return {'success': false, 'error': 'معرف المستخدم غير موجود'};
-      }
-
-      final url = Uri.parse(
-        '$_baseUrl/users/$userId/favorites?type=restaurant',
-      );
-
-      developer.log('📡 طلب جلب المفضلة: $url', name: 'FAVORITES_SERVICE');
+      final url = _url(userId, query: {'type': 'restaurant'});
 
       final response = await http
           .get(
@@ -225,7 +209,8 @@ class FavoritesService {
               'Authorization': 'Bearer $token',
             },
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 25));
+      if (SessionService.instance.currentUserId != userId) return _signedOut;
 
       developer.log(
         '📊 جلب المفضلة - الحالة: ${response.statusCode}',
@@ -270,25 +255,11 @@ class FavoritesService {
         name: 'FAVORITES_SERVICE',
       );
 
-      // الحصول على معلومات المستخدم
-      final userData = await SessionService.instance.currentUser;
-      final token = await _getAuthToken();
+      final account = await _captureAccount();
+      if (account == null) return _signedOut;
+      final (:userId, :token) = account;
 
-      if (userData == null || token == null) {
-        return {'success': false, 'error': 'يجب تسجيل الدخول أولاً'};
-      }
-
-      final userId =
-          userData['userId'] ?? userData['user_id'] ?? userData['email'];
-      if (userId == null) {
-        return {'success': false, 'error': 'معرف المستخدم غير موجود'};
-      }
-
-      final url = Uri.parse(
-        '$_baseUrl/users/$userId/favorites/check/$businessId',
-      );
-
-      developer.log('📡 طلب فحص المفضلة: $url', name: 'FAVORITES_SERVICE');
+      final url = _url(userId, suffix: ['check', businessId]);
 
       final response = await http
           .get(
@@ -299,6 +270,7 @@ class FavoritesService {
             },
           )
           .timeout(const Duration(seconds: 10));
+      if (SessionService.instance.currentUserId != userId) return _signedOut;
 
       developer.log(
         '📊 فحص المفضلة - الحالة: ${response.statusCode}',
@@ -348,15 +320,17 @@ class FavoritesService {
         name: 'FAVORITES_SERVICE',
       );
 
+      final userId = SessionService.instance.currentUserId;
       // أولاً فحص الحالة الحالية
       final statusResult = await checkFavoriteStatus(businessId: businessId);
 
+      if (SessionService.instance.currentUserId != userId) return _signedOut;
       if (!statusResult['success']) {
         return statusResult;
       }
 
-      final isFavorite = statusResult['isFavorite'] ?? false;
-      final favoriteId = statusResult['favoriteId'];
+      final isFavorite = statusResult['data']?['is_favorite'] ?? false;
+      final favoriteId = statusResult['data']?['favoriteId'];
 
       if (isFavorite && favoriteId != null) {
         // إزالة من المفضلة

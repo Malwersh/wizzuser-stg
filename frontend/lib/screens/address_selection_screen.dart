@@ -5,13 +5,18 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/address_model.dart';
 import '../services/address_service.dart';
+import 'add_address_screen.dart';
 
 class AddressSelectionScreen extends StatefulWidget {
   final DetailedAddress? currentAddress;
+  final String? regionId;
+  final bool savedOnly;
 
   const AddressSelectionScreen({
     super.key,
     this.currentAddress,
+    this.regionId,
+    this.savedOnly=false,
   });
 
   @override
@@ -40,10 +45,11 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
       await _addressService.fetchAddresses();
       
       // If no address is selected but there's a default address, select it
-      if (_selectedAddress == null && _addressService.defaultAddress != null) {
+      if (_selectedAddress == null && _addressService.defaultAddress != null && (widget.regionId==null||_addressService.defaultAddress!.regionId==widget.regionId)) {
         _selectedAddress = _addressService.defaultAddress;
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('خطأ في تحميل العناوين: $e'),
@@ -99,7 +105,7 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
                 },
               ),
         floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => _showAddAddressDialog(),
+          onPressed: _addAddress,
           backgroundColor: AppColors.primary,
           foregroundColor: AppColors.secondary,
           icon: const Icon(Icons.add),
@@ -131,7 +137,7 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
   }
 
   Widget _buildAddressList(EnhancedAddressService addressService) {
-    final addresses = addressService.detailedAddresses;
+    final addresses = addressService.detailedAddresses.where((a)=>widget.regionId==null||a.regionId==widget.regionId).toList();
 
     if (addresses.isEmpty) {
       return _buildEmptyState();
@@ -139,13 +145,13 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
 
     return ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: addresses.length + 1, // +1 for current location option
+      itemCount: addresses.length + (widget.savedOnly?0:1), // +1 for current location option
       itemBuilder: (context, index) {
-        if (index == 0) {
+        if (!widget.savedOnly && index == 0) {
           return _buildCurrentLocationTile();
         }
         
-        final address = addresses[index - 1];
+        final address = addresses[index - (widget.savedOnly?0:1)];
         return _buildAddressTile(address);
       },
     );
@@ -180,7 +186,7 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
           ),
           const SizedBox(height: 24),
           ElevatedButton.icon(
-            onPressed: () => _showAddAddressDialog(),
+            onPressed: _addAddress,
             icon: const Icon(Icons.add),
             label: const Text('إضافة عنوان جديد'),
             style: ElevatedButton.styleFrom(
@@ -423,13 +429,21 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
     }
   }
 
-  void _showAddAddressDialog() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('ميزة إضافة عنوان جديد ستكون متاحة قريباً'),
-        backgroundColor: AppColors.primary,
-      ),
+  Future<void> _addAddress() async {
+    final address = await Navigator.push<DetailedAddress>(
+      context,
+      MaterialPageRoute(builder: (_) => const AddAddressScreen()),
     );
+    if (!mounted || address == null) return;
+    await _loadAddresses();
+    if (!mounted) return;
+    if (widget.regionId != null && address.regionId != widget.regionId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('حُفظ العنوان في منطقة توصيل أخرى.')),
+      );
+      return;
+    }
+    setState(() => _selectedAddress = address);
   }
 
   Color _getAddressTypeColor(String addressType) {

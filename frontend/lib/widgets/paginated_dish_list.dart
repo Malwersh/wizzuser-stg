@@ -1,3 +1,4 @@
+import '../utils/currency_format.dart';
 import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
 import 'package:provider/provider.dart';
@@ -133,7 +134,7 @@ class PaginatedDishList extends StatelessWidget {
                   Row(
                     children: [
                       Text(
-                        '${dish.price.toStringAsFixed(2)} ر.س',
+                        '${formatIqd(dish.price)}',
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
@@ -180,17 +181,8 @@ class PaginatedDishList extends StatelessWidget {
         );
         
         // إذا كان المطعم غير متاح، أظهر رسالة مناسبة ولا تضيف للسلة
-        if (!availabilityStatus.isAvailable) {
-          String errorMessage;
-          
-          if (!availabilityStatus.acceptingOrders) {
-            errorMessage = 'عذراً، هذا المطعم لا يستقبل طلبات جديدة حالياً';
-          } else if (!availabilityStatus.isWithinWorkingHours) {
-            errorMessage = 'عذراً، هذا المطعم مغلق حالياً';
-          } else {
-            errorMessage = availabilityStatus.reasonUnavailable ?? 'عذراً، هذا المطعم غير متاح حالياً';
-          }
-          
+        final errorMessage = availabilityStatus.orderUnavailableMessage;
+        if (errorMessage != null) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Row(
