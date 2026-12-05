@@ -90,7 +90,7 @@ function publicBusiness(business) {
   }
   if (business.address && typeof business.address === 'object') {
     result.address = select(business.address, [
-      'street', 'district', 'city', 'country', 'neighborhood', 'landmark',
+      'street', 'district', 'city', 'country', 'region', 'neighborhood', 'landmark',
       'fullAddress', 'latitude', 'longitude',
     ]);
   } else if (typeof business.address === 'string') {
