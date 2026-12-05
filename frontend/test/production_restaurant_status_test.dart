@@ -24,6 +24,43 @@ void main() {
     expect(business.address, contains('قضاء المناذرة'));
   });
 
+  test('store info orders geography, subdistrict, and neighborhood', () {
+    final business = BusinessModel.fromJson({
+      'businessId': 'toast',
+      'address': {
+        'district': 'قضاء المناذرة',
+        'city': 'النجف',
+        'country': 'العراق',
+        'region': 'مركز المناذرة',
+        'fullAddress': 'حي الجمعية',
+      },
+    });
+    expect(business.storeAddressLines, [
+      'قضاء المناذرة، النجف، العراق',
+      'مركز المناذرة',
+      'حي الجمعية',
+    ]);
+  });
+
+  test('store info keeps older addresses and omits repeated or blank lines', () {
+    expect(
+      BusinessModel.fromJson({
+        'address': {
+          'district': 'قضاء المناذرة',
+          'city': 'النجف',
+          'fullAddress': 'قضاء المناذرة, النجف',
+          'region': ' ',
+          'street': 'شارع الجامع',
+        },
+      }).storeAddressLines,
+      ['قضاء المناذرة، النجف', 'شارع الجامع'],
+    );
+    expect(
+      BusinessModel.fromJson({'address': 'حي الجمعية'}).storeAddressLines,
+      ['حي الجمعية'],
+    );
+  });
+
   test(
     'production detail reads server status without using device timezone',
     () {

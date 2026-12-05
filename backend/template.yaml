@@ -2733,6 +2733,14 @@ Resources:
               KeyType: RANGE
           Projection:
             ProjectionType: ALL
+        - IndexName: businessId-userId-index
+          KeySchema:
+            - AttributeName: businessId
+              KeyType: HASH
+            - AttributeName: userId
+              KeyType: RANGE
+          Projection:
+            ProjectionType: KEYS_ONLY
       Tags:
         - Key: Environment
           Value: !Ref Environment
