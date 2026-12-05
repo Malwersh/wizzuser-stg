@@ -912,6 +912,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                     store: widget.store,
                     ratingOverride: _freshRating,
                     reviewsOverride: _freshReviewCount,
+                    addressOverride: _storeInfoAddress,
                     acceptingOrders: canAcceptOrders,
                     onDetails: _showStoreInfoBottomSheet,
                   ),
