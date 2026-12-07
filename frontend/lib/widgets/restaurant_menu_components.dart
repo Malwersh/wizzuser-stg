@@ -12,6 +12,7 @@ class RestaurantHeroDetails extends StatelessWidget {
   final VoidCallback onDetails;
   final String? ratingOverride;
   final String? reviewsOverride;
+  final String? addressOverride;
   final bool? acceptingOrders;
   const RestaurantHeroDetails({
     super.key,
@@ -20,6 +21,7 @@ class RestaurantHeroDetails extends StatelessWidget {
     this.overImage = false,
     this.ratingOverride,
     this.reviewsOverride,
+    this.addressOverride,
     this.acceptingOrders,
   });
   @override
@@ -28,6 +30,7 @@ class RestaurantHeroDetails extends StatelessWidget {
     final muted = overImage ? Colors.white70 : const Color(0xFF647184);
     final rating = ratingOverride ?? store.ratingLabel;
     final reviews = reviewsOverride ?? store.reviews;
+    final address = addressOverride ?? store.address;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
       child: Column(
@@ -138,21 +141,20 @@ class RestaurantHeroDetails extends StatelessWidget {
                 ),
             ],
           ),
-          if (store.address.isNotEmpty)
+          if (address.isNotEmpty)
             InkWell(
               onTap: onDetails,
               borderRadius: BorderRadius.circular(8),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Icon(Icons.location_on_outlined, size: 16, color: muted),
                     const SizedBox(width: 5),
                     Expanded(
                       child: Text(
-                        store.address,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        address,
                         style: TextStyle(fontSize: 12, color: muted),
                       ),
                     ),

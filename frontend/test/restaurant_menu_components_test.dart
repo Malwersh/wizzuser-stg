@@ -9,6 +9,7 @@ void main() {
     'photo header retains real restaurant information in RTL on a narrow phone',
     (tester) async {
       var opened = false;
+      const address = 'قضاء المناذرة، النجف، العراق\nمركز المناذرة\nحي الجمعية';
       final store = Store(
         id: 'b',
         combos: [],
@@ -39,6 +40,7 @@ void main() {
                   child: RestaurantHeroDetails(
                     store: store,
                     onDetails: () => opened = true,
+                    addressOverride: address,
                   ),
                 ),
               ),
@@ -49,7 +51,8 @@ void main() {
       expect(find.text('مطعم فتوش'), findsOneWidget);
       expect(find.text('4.6'), findsOneWidget);
       expect(find.text('مشويات'), findsOneWidget);
-      expect(find.text('بغداد'), findsOneWidget);
+      expect(find.text(address), findsOneWidget);
+      expect(find.text('بغداد'), findsNothing);
       expect(tester.takeException(), isNull);
       expect(find.text('(120 تقييم)'), findsOneWidget);
       await tester.tap(find.byTooltip('معلومات المطعم'));

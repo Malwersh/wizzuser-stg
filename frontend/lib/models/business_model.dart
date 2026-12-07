@@ -193,6 +193,7 @@ class BusinessModel {
               ? double.tryParse(json['longitude'].toString())
               : null,
       metadata: {
+        'storeAddressLines': _storeAddressLines(json['address']),
         'fullStoreAddress':
             json['address'] is Map
                 ? json['address']['fullAddress'] ??
@@ -318,6 +319,57 @@ class BusinessModel {
   String? get fullStoreAddress {
     final value = metadata?['fullStoreAddress'];
     return value is String && value.trim().isNotEmpty ? value.trim() : null;
+  }
+
+  List<String> get storeAddressLines {
+    final lines = metadata?['storeAddressLines'];
+    return lines is List<String> ? lines : const [];
+  }
+
+  static List<String> _storeAddressLines(Object? address) {
+    String read(Object? value) {
+      if (value is Map) value = value['S'];
+      return value is String ? value.trim() : '';
+    }
+
+    if (address is! Map) {
+      final text = read(address);
+      return text.isEmpty ? const [] : [text];
+    }
+
+    String normalized(String text) => text
+        .replaceAll(RegExp(r'[،,]+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim()
+        .toLowerCase();
+
+    final geography = ['district', 'city', 'country']
+        .map((key) => read(address[key]))
+        .where((value) => value.isNotEmpty)
+        .toSet();
+    final labels = geography.map(normalized).toSet();
+    final lines = <String>[
+      if (geography.isNotEmpty) geography.join('، '),
+    ];
+    if (lines.isNotEmpty) labels.add(normalized(lines.first));
+
+    void add(String line) {
+      if (line.isNotEmpty && labels.add(normalized(line))) lines.add(line);
+    }
+
+    final region = read(address['region']);
+    final neighborhood = read(address['neighborhood']);
+    add(region.isNotEmpty ? region : neighborhood);
+
+    final full = read(address['fullAddress'] ?? address['full_address']);
+    if (full.isNotEmpty && !labels.contains(normalized(full))) {
+      add(full);
+    } else {
+      final street = read(address['street']);
+      if (region.isNotEmpty && neighborhood.isNotEmpty) add(neighborhood);
+      add(street);
+    }
+    return lines;
   }
 
   String get shortAddress {

@@ -117,7 +117,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
   // ساعات العمل
   BusinessWorkingHours? _workingHours;
   String? _freshRating;
-  String? _fullStoreAddress;
+  String? _storeInfoAddress;
   final _storeInfoRevision = ValueNotifier(0);
   String? _freshReviewCount;
   Future<void> _refreshRating() async {
@@ -125,7 +125,10 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     if (!mounted || business == null) return;
     setState(() {
       _freshRating = business.ratingString;
-      _fullStoreAddress = business.fullStoreAddress;
+      _storeInfoAddress =
+          business.storeAddressLines.isEmpty
+              ? business.fullStoreAddress
+              : business.storeAddressLines.join('\n');
       _storeInfoRevision.value++;
       _freshReviewCount = business.reviewCount?.toString() ?? '';
     });
@@ -912,6 +915,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                     store: widget.store,
                     ratingOverride: _freshRating,
                     reviewsOverride: _freshReviewCount,
+                    addressOverride: _storeInfoAddress,
                     acceptingOrders: canAcceptOrders,
                     onDetails: _showStoreInfoBottomSheet,
                   ),
@@ -1653,12 +1657,12 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                                   );
                                 },
                               ),
-                              if ((_fullStoreAddress ?? widget.store.address)
+                              if ((_storeInfoAddress ?? widget.store.address)
                                   .isNotEmpty)
                                 _buildInfoRow(
                                   Icons.location_on,
                                   'العنوان',
-                                  _fullStoreAddress ?? widget.store.address,
+                                  _storeInfoAddress ?? widget.store.address,
                                 ),
                               if (widget.store.category != null)
                                 _buildInfoRow(
