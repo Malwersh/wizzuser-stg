@@ -1,0 +1,16 @@
+{
+  "ENVIRONMENT": "production",
+  "API_URL": "https://z3u67eqlm7.execute-api.us-east-1.amazonaws.com/production",
+  "ORDER_CANCELLATION_URL": "https://5ijjfzcxb8.execute-api.us-east-1.amazonaws.com/production",
+  "COGNITO_USER_POOL_ID": "us-east-1_rNtNKVsVf",
+  "APP_CLIENT_ID": "3e8p0ouglrprpd0a3pc91du0hg",
+  "COGNITO_REGION": "us-east-1",
+  "WEBSOCKET_URL": "wss://9plheg8f1h.execute-api.us-east-1.amazonaws.com/production",
+  "ORDER_LIVE_ACTIVITY_ENABLED": "true",
+  "LIVE_ACTIVITY_API_URL": "https://irshf762ek.execute-api.us-east-1.amazonaws.com/production",
+  "DELIVERY_QUOTES_ENABLED": "true",
+  "COMMERCIAL_PRICING_ENABLED": "true",
+  "CUSTOMER_WALLET_READ_API_URL": "https://44rmfvjxp8.execute-api.us-east-1.amazonaws.com/production",
+  "ACCOUNT_DELETION_API_URL": "https://fc51ih7d74.execute-api.us-east-1.amazonaws.com/production",
+  "PHONE_LINK_API_URL": "https://z7xjjuys6i.execute-api.us-east-1.amazonaws.com/production"
+}

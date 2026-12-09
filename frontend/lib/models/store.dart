@@ -13,10 +13,12 @@ class Store {
   final String reviews;   // عدد المراجعات
   final String distance;  // المسافة
   final String time;      // وقت التوصيل/العمل
+  final int? averagePreparationMinutes;
   final String address;   // عنوان المتجر
 
   // خصائص إضافية للتوافق مع الشاشات
   String get imageUrl => image;  // alias للصورة الرئيسية
+  String get ratingLabel => ratingValue.isFinite && ratingValue >= 1 && ratingValue <= 5 ? rating : '—';
   double get ratingValue => double.tryParse(rating) ?? 0.0;  // التقييم كرقم
   String get deliveryTime => time;  // وقت التوصيل
   String get deliveryFee => fee;    // رسوم التوصيل
@@ -25,6 +27,26 @@ class Store {
   final String? promo;
   final String? tag;
   final String? category;
+  final String? businessTypeLabelAr;
+
+  String? get categoryLabelAr {
+    final arabic = RegExp(r'[ء-ي]');
+    final label = businessTypeLabelAr?.trim();
+    if (label != null && arabic.hasMatch(label)) return label;
+    final code = (category ?? businessType)?.trim();
+    if (code == null || code.isEmpty) return null;
+    if (arabic.hasMatch(code)) return code;
+    return switch (code.toLowerCase()) {
+      'restaurant' || 'resturant' => 'مطعم',
+      'cafe' || 'coffee' => 'مقهى',
+      'grocery' || 'market' || 'supermarket' => 'بقالة',
+      'bakery' => 'مخبز',
+      'sweets' || 'dessert' => 'حلويات',
+      'pharmacy' => 'صيدلية',
+      _ => 'متجر',
+    };
+  }
+
   final String? businessType;        // نوع النشاط التجاري (restaurant, store, cafe, etc.)
   final bool sponsored;
 
@@ -58,9 +80,11 @@ class Store {
     required this.distance,
     required this.time,
     required this.address,
+    this.averagePreparationMinutes,
     this.promo,
     this.tag,
     this.category,
+    this.businessTypeLabelAr,
     this.businessType,
     this.sponsored = false,
     // حقول حالة المطعم الجديدة
@@ -100,6 +124,7 @@ class Store {
       promo: json['promo'] as String?,
       tag: json['tag'] as String?,
       category: json['category'] as String?,
+      businessTypeLabelAr: json['businessTypeLabelAr'] as String?,
       businessType: json['businessType'] as String?,
       sponsored: json['sponsored'] as bool? ?? false,
       // حقول حالة المطعم الجديدة
