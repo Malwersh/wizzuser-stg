@@ -1,6 +1,6 @@
+import '../utils/currency_format.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart' show NumberFormat;
 import '../constants/app_colors.dart';
 
 /// Displays only the server proposal. It never computes charges or submits an order.
@@ -28,7 +28,7 @@ class _CommercialConfirmationSheetState extends State<CommercialConfirmationShee
   }
   @override
   void dispose() { _timer?.cancel(); super.dispose(); }
-  String amount(String key) => '${NumberFormat('#,##0.###', 'en').format((widget.proposal[key]['minorAmount'] as int) / 1000)} د.ع';
+  String amount(String key) => formatIqd((widget.proposal[key]['minorAmount'] as int) / 1000, arabic: true);
   Widget detail(IconData icon, String title, String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 7),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

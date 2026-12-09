@@ -10,7 +10,7 @@ class CartItem {
   final int quantity;
   final double unitPrice;
   final double totalPrice;
-  final Map<String, Set<String>> selectedOptions;
+  final Map<String, List<String>> selectedOptions;
   final String? specialInstructions;
 
   CartItem({
@@ -19,9 +19,11 @@ class CartItem {
     required this.quantity,
     required this.unitPrice,
     required this.totalPrice,
-    required this.selectedOptions,
+    required Map<String, Iterable<String>> selectedOptions,
     this.specialInstructions,
-  });
+  }) : selectedOptions = selectedOptions.map(
+         (key, ids) => MapEntry(key, List.unmodifiable(ids)),
+       );
 
   /// Stable identity for a configured line; quantity is deliberately excluded.
   String get lineKey {
@@ -41,7 +43,7 @@ class CartItem {
     unitPrice: (json['unitPrice'] as num).toDouble(),
     totalPrice: (json['totalPrice'] as num).toDouble(),
     selectedOptions: (json['selectedOptions'] as Map<String, dynamic>).map(
-      (k, v) => MapEntry(k, Set<String>.from(v as List<dynamic>)),
+      (k, v) => MapEntry(k, List<String>.from(v as List<dynamic>)),
     ),
     specialInstructions: json['specialInstructions'] as String?,
   );
@@ -54,7 +56,7 @@ class CartItem {
     unitPrice: (json['unitPrice'] as num).toDouble(),
     totalPrice: (json['totalPrice'] as num).toDouble(),
     selectedOptions: (json['selectedOptions'] as Map<String, dynamic>).map(
-      (k, v) => MapEntry(k, Set<String>.from(v as List<dynamic>)),
+      (k, v) => MapEntry(k, List<String>.from(v as List<dynamic>)),
     ),
     specialInstructions: json['specialInstructions'] as String?,
   );

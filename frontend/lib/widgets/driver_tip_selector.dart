@@ -1,3 +1,4 @@
+import '../utils/currency_format.dart';
 import '../constants/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -120,7 +121,7 @@ class DriverTipSelector extends StatelessWidget {
           children: [
             for (final amount in [0, 500, 1000, 2000])
               ChoiceChip(
-                label: Text(amount == 0 ? 'دون إكرامية' : '$amount د.ع'),
+                label: Text(amount == 0 ? 'دون إكرامية' : formatIqd(amount, arabic: true)),
                 selected: amountIqd == amount,
                 showCheckmark: false,
                 selectedColor: AppColors.secondaryDark,
@@ -166,7 +167,7 @@ class DriverTipSelector extends StatelessWidget {
               label: Text(
                 [0, 500, 1000, 2000].contains(amountIqd)
                     ? 'مبلغ آخر'
-                    : '$amountIqd د.ع • تعديل',
+                    : '${formatIqd(amountIqd, arabic: true)} • تعديل',
               ),
               onPressed: enabled ? () => _custom(context) : null,
             ),

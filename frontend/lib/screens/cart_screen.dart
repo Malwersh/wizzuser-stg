@@ -1,3 +1,4 @@
+import '../utils/currency_format.dart';
 import '../services/pending_offer.dart';
 import '../widgets/basket_saving_celebration.dart';
 import '../widgets/cart_suggestion_card.dart';
@@ -708,7 +709,7 @@ class _CartScreenState extends State<CartScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'الأصناف · $totalDishes قطعة',
+                'الأصناف · ${formatArabicNumber(totalDishes)} قطعة',
                 style: const TextStyle(
                   fontSize: 15,
                   color: AppColors.secondaryDark,

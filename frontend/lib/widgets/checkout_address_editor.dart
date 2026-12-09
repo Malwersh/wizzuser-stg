@@ -192,6 +192,7 @@ class _CheckoutAddressEditorState extends State<CheckoutAddressEditor> {
       MaterialPageRoute(
         builder:
             (_) => LocationPickerScreen(
+              preferDeviceLocation: true,
               initialPosition:
                   _point ??
                   (widget.selection.hasPoint

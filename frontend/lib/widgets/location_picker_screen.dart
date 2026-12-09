@@ -7,6 +7,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 import '../constants/app_colors.dart';
 import '../services/google_places_service.dart';
+import '../services/device_location_hint.dart';
 import '../services/region_boundary_service.dart';
 import '../services/region_resolver_service.dart';
 
@@ -15,11 +16,13 @@ class LocationPickerScreen extends StatefulWidget {
   final LatLngBounds? initialViewport;
   final String? initialAddress, requiredRegionId;
   final bool requirePinSelection;
+  final bool preferDeviceLocation;
   final bool showCoverageNotice;
   final RegionResolverService? regionResolver;
   final RegionBoundaryService? boundaryService;
   final GooglePlacesService? placesService;
   final Widget Function(GoogleMap)? mapBuilder;
+  final Future<LatLng?> Function()? readInitialLocation;
   const LocationPickerScreen({
     super.key,
     this.initialPosition,
@@ -27,11 +30,13 @@ class LocationPickerScreen extends StatefulWidget {
     this.initialAddress,
     this.requiredRegionId,
     this.requirePinSelection = false,
+    this.preferDeviceLocation = false,
     this.showCoverageNotice = false,
     this.regionResolver,
     this.boundaryService,
     this.placesService,
     this.mapBuilder,
+    this.readInitialLocation,
   });
   @override
   State<LocationPickerScreen> createState() => _LocationPickerScreenState();
@@ -59,6 +64,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
       _searching = false;
   bool _hasSelected = false, _locationGranted = false;
   bool _coverageNotified = false;
+  bool _locatingInitialPoint = false;
   int _pointGeneration = 0, _searchGeneration = 0;
   MapType _mapType = MapType.normal;
   bool get _valid =>
@@ -84,8 +90,10 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
             ));
     _places = widget.placesService ?? GooglePlacesService();
     _resolver = widget.regionResolver ?? RegionResolverService();
-    if (widget.initialPosition == null && widget.initialViewport == null) {
-      _useCurrentLocation();
+    if (widget.preferDeviceLocation ||
+        (widget.initialPosition == null && widget.initialViewport == null)) {
+      _locatingInitialPoint = true;
+      unawaited(_locateInitialPoint());
     } else if (widget.initialPosition != null && !widget.requirePinSelection) {
       _hasSelected = true;
       _scheduleCheck();
@@ -242,6 +250,26 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
         return null;
       }
     }();
+  }
+
+  Future<void> _locateInitialPoint() async {
+    final point =
+        await (widget.readInitialLocation?.call() ??
+            DeviceLocationHint.instance.acquire(requestPermission: true));
+    if (!mounted) return;
+    setState(() {
+      _locatingInitialPoint = false;
+      if (point == null) {
+        _pointError = 'تعذر تحديد موقع جهازك. اختر النقطة على الخريطة.';
+        _hasSelected =
+            widget.initialPosition != null && !widget.requirePinSelection;
+      } else {
+        _position = point;
+        _locationGranted = true;
+        _hasSelected = true;
+      }
+    });
+    if (_hasSelected) _scheduleCheck();
   }
 
   Future<void> _useCurrentLocation() async {
@@ -421,10 +449,18 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_locatingInitialPoint) {
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(widget.initialAddress ?? 'اختيار موقع التوصيل'),
+        ),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
     final googleMap = GoogleMap(
       key: const ValueKey('delivery-location-map'),
       initialCameraPosition: CameraPosition(
-        target: widget.initialPosition ?? _position,
+        target: _position,
         zoom:
             widget.initialPosition == null && widget.initialViewport != null
                 ? 12
@@ -636,28 +672,40 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                       onPressed: () async {
                         final generation = _pointGeneration;
                         final choices = _boundaryChoices;
-                        final choice = await showModalBottomSheet<BoundaryRegionChoice>(
+                        final choice = await showModalBottomSheet<
+                          BoundaryRegionChoice
+                        >(
                           context: context,
                           showDragHandle: true,
-                          builder: (sheetContext) => SafeArea(
-                            child: ListView(
-                              shrinkWrap: true,
-                              children: [
-                                const ListTile(title: Text('اختر منطقة العنوان')),
-                                for (final choice in choices)
-                                  ListTile(
-                                    title: Text(choice.name),
-                                    subtitle: Text([
-                                      choice.district,
-                                      choice.governorate,
-                                    ].where((name) => name.isNotEmpty).join('، ')),
-                                    onTap: () => Navigator.pop(sheetContext, choice),
-                                  ),
-                              ],
-                            ),
-                          ),
+                          builder:
+                              (sheetContext) => SafeArea(
+                                child: ListView(
+                                  shrinkWrap: true,
+                                  children: [
+                                    const ListTile(
+                                      title: Text('اختر منطقة العنوان'),
+                                    ),
+                                    for (final choice in choices)
+                                      ListTile(
+                                        title: Text(choice.name),
+                                        subtitle: Text(
+                                          [choice.district, choice.governorate]
+                                              .where((name) => name.isNotEmpty)
+                                              .join('، '),
+                                        ),
+                                        onTap:
+                                            () => Navigator.pop(
+                                              sheetContext,
+                                              choice,
+                                            ),
+                                      ),
+                                  ],
+                                ),
+                              ),
                         );
-                        if (choice != null && mounted && generation == _pointGeneration) {
+                        if (choice != null &&
+                            mounted &&
+                            generation == _pointGeneration) {
                           await _checkPoint(preferredRegionId: choice.id);
                         }
                       },

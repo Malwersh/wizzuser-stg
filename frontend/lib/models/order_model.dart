@@ -40,6 +40,8 @@ enum OrderStatus {
       return OrderStatus.cancelled;
     }
     
+    if (value == 'in_kitchen') return OrderStatus.preparing;
+    if (value == 'driver_assigned') return OrderStatus.assigned;
     return OrderStatus.values.firstWhere(
       (status) => status.value == value,
       orElse: () => OrderStatus.pending,
@@ -79,6 +81,7 @@ class OrderItem {
   final int quantity;
   final double totalPrice;
   final Map<String, List<String>>? selectedOptions;
+  final List<String> optionSummary;
   final String? specialInstructions;
 
   OrderItem({
@@ -92,8 +95,26 @@ class OrderItem {
     required this.quantity,
     required this.totalPrice,
     this.selectedOptions,
+    this.optionSummary = const [],
     this.specialInstructions,
   });
+
+  static final _internalOptionId = RegExp(
+    r'^(?:opt_|grp_|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)',
+    caseSensitive: false,
+  );
+
+  static bool _isOptionLabel(String value) =>
+      value.trim().isNotEmpty && !_internalOptionId.hasMatch(value.trim());
+
+  List<String> get displayedOptions {
+    if (optionSummary.isNotEmpty) return optionSummary;
+    return [
+      for (final entry in (selectedOptions ?? const <String, List<String>>{}).entries)
+        ...entry.value.where(_isOptionLabel).map((value) =>
+            _isOptionLabel(entry.key) ? '${entry.key}: $value' : value),
+    ];
+  }
 
   factory OrderItem.fromJson(Map<String, dynamic> json) {
     // Handle customizations as both list and map
@@ -140,6 +161,16 @@ class OrderItem {
               ? (json['unitPrice'] as num).toDouble() / 1000 * ((json['quantity'] ?? 1) as num)
               : ((json['price'] ?? 0) as num).toDouble(),
       selectedOptions: parsedOptions,
+      optionSummary: [
+        ...((json['optionSummary'] as List?) ?? const [])
+            .whereType<String>()
+            .where(_isOptionLabel),
+        ...((json['modifiers'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((entry) => entry['name'])
+            .whereType<String>()
+            .where(_isOptionLabel),
+      ].toSet().toList(),
       specialInstructions: json['special_instructions'] ?? json['specialInstructions'],
     );
   }
@@ -156,6 +187,7 @@ class OrderItem {
       'quantity': quantity,
       'total_price': totalPrice,
       'selected_options': selectedOptions,
+      if (optionSummary.isNotEmpty) 'optionSummary': optionSummary,
       'special_instructions': specialInstructions,
     };
   }
@@ -201,6 +233,7 @@ class OrderModel {
   final PaymentMethod paymentMethod;
   final String? paymentStatus;
   final bool driverSearchUnavailable;
+  final bool preparationStarted;
   final DetailedAddress deliveryAddress;
   final String? deliveryInstructions;
   final String? customerPhone;
@@ -248,6 +281,7 @@ class OrderModel {
     required this.paymentMethod,
     this.paymentStatus,
     this.driverSearchUnavailable = false,
+    this.preparationStarted = false,
     required this.deliveryAddress,
     this.deliveryInstructions,
     this.customerPhone,
@@ -317,6 +351,9 @@ class OrderModel {
       returnStatus: json['returnStatus']?.toString(),
       paymentMethod: PaymentMethod.fromString(json['payment_method'] ?? json['paymentMethod'] ?? 'cash'),
       paymentStatus: json['payment_status'] ?? json['paymentStatus'],
+      preparationStarted: json['preparationStarted'] == true ||
+          ['preparingAt', 'preparationStartedAt', 'inKitchenAt', 'readyAt']
+              .any((key) => json[key] != null),
       driverSearchUnavailable: json['driverSearchUnavailable'] == true &&
           (json['driver_id'] ?? json['driverId'] ?? json['assignedDriverId']) == null &&
           ['ready_for_pickup', 'ready', 'reassigning'].contains(json['status']),
@@ -347,10 +384,10 @@ class OrderModel {
       driverReplacementSearch: (json['driverReplacementSearch'] == true || json['financialRelease'] is Map) &&
           (json['driver_id'] ?? json['driverId'] ?? json['assignedDriverId']) == null &&
           ['ready_for_pickup', 'ready', 'reassigning'].contains(json['status']),
-      driverId: json['driver_id'] ?? json['driverId'],
+      driverId: json['driverId'] ?? json['assignedDriverId'] ?? json['driver_id'],
       driverPhotoUrl: json['driverPhotoUrl'] as String?,
       driverName: json['driver_name'] ?? json['driverName'] ?? json['name'],
-      driverPhone: json['driver_phone'] ?? json['driverPhone'],
+      driverPhone: json['driverPhone'] ?? json['driver_phone'],
       vehicleType: json['vehicle_type'] ?? json['vehicleType'],
       vehiclePlate: json['vehicle_plate'] ?? json['vehiclePlate'] ?? json['license_number'] ?? json['licenseNumber'],
     );
@@ -372,6 +409,7 @@ class OrderModel {
       'store_id': storeId,
       'store_name': storeName,
       'driverSearchUnavailable': driverSearchUnavailable,
+      'preparationStarted': preparationStarted,
       'items': items.map((item) => item.toJson()).toList(),
       'subtotal': subtotal,
       'delivery_fee': deliveryFee,
@@ -487,6 +525,7 @@ class OrderModel {
       paymentMethod: paymentMethod,
       paymentStatus: paymentStatus ?? this.paymentStatus,
       driverSearchUnavailable: driverSearchUnavailable,
+      preparationStarted: preparationStarted,
       deliveryAddress: deliveryAddress,
       deliveryInstructions: deliveryInstructions,
       customerPhone: customerPhone,
@@ -517,7 +556,8 @@ class OrderModel {
 
   /// التحقق من إمكانية إلغاء الطلب
   bool get canBeCancelled {
-    return [OrderStatus.pending,OrderStatus.confirmed,OrderStatus.preparing,OrderStatus.ready,OrderStatus.readyForPickup,OrderStatus.reassigning,OrderStatus.assigned,OrderStatus.accepted,OrderStatus.headingToStore,OrderStatus.arrivedAtStore].contains(status);
+    return !preparationStarted &&
+        (status == OrderStatus.pending || status == OrderStatus.confirmed);
   }
 
   /// التحقق من إمكانية تتبع الطلب

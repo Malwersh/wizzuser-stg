@@ -1,11 +1,10 @@
 import 'menu_item_price.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import '../constants/app_colors.dart';
 import '../models/cart_item.dart';
+import '../utils/currency_format.dart';
 
-String basketMoney(num amount) =>
-    '${NumberFormat('#,##0.###', 'en').format(amount)} د.ع';
+String basketMoney(num amount) => formatIqd(amount, arabic: true);
 
 class BasketLineCard extends StatelessWidget {
   final CartItem item;
@@ -20,19 +19,24 @@ class BasketLineCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final image = item.dish.imageUrls.firstOrNull ?? '';
-    final ids = item.selectedOptions.values.expand((v) => v).toList();
-    final options = {
-      for (final group in item.dish.optionGroups)
-        for (final option in group.options) option.id: option.name,
-    };
-    final names =
-        ids.where(options.containsKey).map((id) => options[id]!).toList();
-    final choices =
-        names.length == ids.length
-            ? names.join('، ')
-            : ids.isEmpty
-            ? ''
-            : 'إضافات مختارة (${ids.length})';
+    final choiceLabels = <String>[];
+    for (final entry in item.selectedOptions.entries) {
+      final counts = <String, int>{};
+      for (final id in entry.value) {
+        counts.update(id, (count) => count + 1, ifAbsent: () => 1);
+      }
+      final names = {
+        for (final group in item.dish.optionGroups.where(
+          (g) => g.id == entry.key,
+        ))
+          for (final option in group.options) option.id: option.name,
+      };
+      for (final count in counts.entries) {
+        final name = names[count.key] ?? 'إضافة';
+        choiceLabels.add(count.value > 1 ? '$name × ${formatArabicNumber(count.value)}' : name);
+      }
+    }
+    final choices = choiceLabels.join('، ');
     Widget placeholder() => Container(
       color: const Color(0xfff1f5fa),
       child: const Icon(Icons.restaurant_rounded, color: AppColors.secondary),
@@ -81,7 +85,7 @@ class BasketLineCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    if (ids.isEmpty)
+                    if (choiceLabels.isEmpty)
                       MenuItemPrice(
                         branch: item.storeId,
                         product: item.dish.id,
@@ -140,7 +144,7 @@ class BasketLineCard extends StatelessWidget {
                       child: SizedBox(
                         width: 32,
                         child: Text(
-                          '${item.quantity}',
+                          formatArabicNumber(item.quantity),
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             fontSize: 17,
@@ -160,7 +164,7 @@ class BasketLineCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child:
-                    ids.isEmpty
+                    choiceLabels.isEmpty
                         ? MenuItemPrice(
                           branch: item.storeId,
                           product: item.dish.id,

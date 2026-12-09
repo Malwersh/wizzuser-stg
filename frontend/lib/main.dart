@@ -1,3 +1,4 @@
+import 'widgets/keyboard_dismissal.dart';
 import 'services/activity_link_navigation.dart';
 import 'services/live_activity_service.dart';
 import 'package:flutter/material.dart';
@@ -102,7 +103,7 @@ class FoodApp extends StatelessWidget {
               data: MediaQuery.of(context).copyWith(
                 textScaler: const TextScaler.linear(1.0),
               ),
-              child: child!,
+              child: KeyboardDismissal(child: child!),
             ),
           );
         },

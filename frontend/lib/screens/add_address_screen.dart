@@ -704,6 +704,7 @@ class _AddAddressScreenState extends State<AddAddressScreen> {
       MaterialPageRoute(
         builder:
             (context) => LocationPickerScreen(
+              preferDeviceLocation: true,
               initialPosition:
                   _latitude != null && _longitude != null
                       ? LatLng(_latitude!, _longitude!)

@@ -1,6 +1,7 @@
 String cancellationMessage(dynamic code, {dynamic fallback}) {
   const messages = {
     'AUTH_REQUIRED': 'سجّل الدخول مجدداً لإلغاء الطلب.',
+    'CANCELLATION_PREPARATION_REVIEW_REQUIRED': 'بدأ تحضير الطلب. تواصل مع الإدارة إذا أردت إلغاءه.',
     'CANCELLATION_NOT_AUTHORIZED': 'لا يمكنك إلغاء هذا الطلب من الحساب الحالي.',
     'ORDER_ALREADY_HANDLED': 'تغيرت حالة الطلب. حدّث تفاصيل الطلب أو تواصل مع الدعم.',
     'CANCELLATION_STATE_CHANGED': 'تغيرت حالة الطلب أثناء الإلغاء. حدّث الطلب ثم أعد المحاولة.',

@@ -22,8 +22,8 @@ void main() {
     await tester.tap(find.text('open')); await tester.pumpAndSettle();
     expect(find.text('مطعم فتوش'), findsOneWidget);
     expect(find.text('2 × صنف الاختبار'), findsOneWidget);
-    expect(find.text('تأكيد الطلب • 9,500 د.ع'), findsOneWidget);
-    expect(find.text('9,500.000 د.ع'), findsNothing);
+    expect(find.text('تأكيد الطلب • ٩٬٥٠٠ د.ع'), findsOneWidget);
+    expect(find.text('٩٬٥٠٠٫٠٠٠ د.ع'), findsNothing);
     expect(tester.takeException(), isNull);
     clock = expires;
     await tester.pump(const Duration(seconds:1));

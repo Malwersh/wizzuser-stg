@@ -94,7 +94,7 @@ class DishDetailScreen extends StatefulWidget {
 
 class _DishDetailScreenState extends State<DishDetailScreen>
     with WidgetsBindingObserver {
-  final Map<String, Set<String>> _selectedOptions = {};
+  final Map<String, List<String>> _selectedOptions = {};
   int _quantity = 1;
   final _interfaceSession = InterfaceScreenSession();
   InterfaceLayout? get _interfaceLayout =>
@@ -168,11 +168,16 @@ class _DishDetailScreenState extends State<DishDetailScreen>
     final groups = _optionGroups;
     _selectedOptions.removeWhere((id, _) => !groups.any((g) => g.id == id));
     for (final g in groups) {
-      final ids = _selectedOptions.putIfAbsent(g.id, () => <String>{});
+      final ids = _selectedOptions.putIfAbsent(g.id, () => <String>[]);
       ids.removeWhere(
         (id) => !g.options.any((o) => o.id == id && o.isAvailable),
       );
-      if (ids.length > g.maxSelections) ids.clear();
+      if (ids.toSet().length > g.maxSelections || ids.length > 40) ids.clear();
+      for (final option in g.options) {
+        while (ids.where((id) => id == option.id).length > option.maxQuantity) {
+          ids.remove(option.id);
+        }
+      }
     }
   }
 
@@ -269,7 +274,7 @@ class _DishDetailScreenState extends State<DishDetailScreen>
       final group = _groupById(gid);
       if (group == null) return;
       for (var o in group.options.where((o) => opts.contains(o.id))) {
-        total += o.extraPrice;
+        total += o.chargeFor(opts.where((id) => id == o.id).length);
       }
     });
     return total * _quantity;
@@ -331,6 +336,7 @@ class _DishDetailScreenState extends State<DishDetailScreen>
           widget.storeAddress ?? 'العنوان غير محدد', // عنوان المطعم للسائقين
       'special_instructions': _specialInstructions?.trim(),
       'base_price': _calculateTotal() / _quantity, // إضافة السعر الأساسي
+      'option_groups': _optionGroups,
       'selected_options': _selectedOptions.map(
         (k, v) => MapEntry(k, v.toList()),
       ), // الخيارات المختارة
@@ -372,9 +378,9 @@ class _DishDetailScreenState extends State<DishDetailScreen>
   }
 
   bool get _choicesComplete => _optionGroups.every((g) {
-    final ids = _selectedOptions[g.id] ?? <String>{};
+    final ids = _selectedOptions[g.id] ?? <String>[];
     return (!g.required || ids.isNotEmpty) &&
-        ids.length <= g.maxSelections &&
+        ids.toSet().length <= g.maxSelections &&
         ids.every((id) => g.options.any((o) => o.id == id && o.isAvailable));
   });
   String? get _choiceHint {
@@ -700,10 +706,25 @@ class _DishDetailScreenState extends State<DishDetailScreen>
           output.add(
             MealChoiceGroup(
               group: group,
-              selected: _selectedOptions[group.id] ?? {},
+              selected: (_selectedOptions[group.id] ?? []).toSet(),
+              quantities: _selectedOptions[group.id] ?? const [],
+              onQuantitiesChanged: (ids) {
+                if (!_addingToCart) {
+                  setState(() => _selectedOptions[group.id] = ids);
+                }
+              },
               onChanged: (ids) {
                 if (!_addingToCart)
-                  setState(() => _selectedOptions[group.id] = ids);
+                  setState(() {
+                    final previous = _selectedOptions[group.id] ?? [];
+                    _selectedOptions[group.id] = [
+                      for (final id in ids)
+                        if (previous.contains(id))
+                          ...previous.where((selected) => selected == id)
+                        else
+                          id,
+                    ];
+                  });
               },
             ),
           );
