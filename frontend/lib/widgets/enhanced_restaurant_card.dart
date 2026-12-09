@@ -1,3 +1,4 @@
+import '../utils/currency_format.dart';
 import 'storefront_value.dart';
 import 'discovery/restaurant_feed_tile.dart';
 import 'discovery/customer_components.dart';
@@ -18,6 +19,7 @@ class EnhancedRestaurantCard extends StatefulWidget {
   final Function()? onTap;
   final bool isCompact;
   final bool isFeed;
+  final bool largeMetrics;
   final double feedImageAspectRatio;
   final bool showFavoriteButton;
   final bool showStatusBadge;
@@ -33,6 +35,7 @@ class EnhancedRestaurantCard extends StatefulWidget {
     this.onTap,
     this.isCompact = false,
     this.isFeed = false,
+    this.largeMetrics = false,
     this.feedImageAspectRatio = 1.55,
     this.showFavoriteButton = true,
     this.showStatusBadge = true,
@@ -647,20 +650,13 @@ class _EnhancedRestaurantCardState extends State<EnhancedRestaurantCard> {
   Widget _buildStatusBadge() {
     if (!widget.showStatusBadge) return SizedBox.shrink();
 
-    if (_availabilityStatus == null) return const SizedBox.shrink();
-
-    final isWithinWorkingHours =
-        _availabilityStatus?.isWithinWorkingHours ?? false;
-    final isAvailable = _availabilityStatus?.isAvailable ?? false;
-    final reasonUnavailable = _availabilityStatus?.reasonUnavailable;
-
-    debugPrint(
-      '🔍 BADGE: isAvailable=$isAvailable, isWithinWorkingHours=$isWithinWorkingHours',
+    final status = RestaurantDisplayStatus.resolve(
+      widget.store,
+      _availabilityStatus,
     );
+    if (status == RestaurantDisplayStatus.open) return const SizedBox.shrink();
 
-    // تطبيق منطق الأولويات:
-    // 1. أولوية عالية: مغلق بسبب ساعات العمل
-    if (!isWithinWorkingHours) {
+    if (status == RestaurantDisplayStatus.closed) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         decoration: BoxDecoration(
@@ -686,40 +682,21 @@ class _EnhancedRestaurantCardState extends State<EnhancedRestaurantCard> {
       );
     }
 
-    // 2. أولوية متوسطة: مفتوح + متاح → لا يظهر شيء
-
-    // 3. أولوية منخفضة: مفتوح + مشغول
-    if (reasonUnavailable == 'مشغول') {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFF5722).withOpacity(0.1), // Deep orange/red
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: const Color(0xFFFF5722).withOpacity(0.3),
-            width: 1,
-          ),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFEAD8),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        status.label,
+        style: const TextStyle(
+          color: Color(0xFF803B21),
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.block, size: 10, color: const Color(0xFFFF5722)),
-            const SizedBox(width: 4),
-            Text(
-              'مشغول',
-              style: TextStyle(
-                fontSize: 10,
-                color: const Color(0xFFFF5722),
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    // Don't show any status badge for other states to avoid redundancy
-    return SizedBox.shrink();
+      ),
+    );
   }
 
   /// صورة المطعم مع دعم اختياري لـ Hero transition
@@ -766,188 +743,43 @@ class _EnhancedRestaurantCardState extends State<EnhancedRestaurantCard> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.isFeed) return _buildFeedCard();
-    if (widget.isCompact) {
-      return _buildCompactCard();
-    } else {
-      return _buildFullCard();
-    }
+    return widget.isFeed || widget.isCompact
+        ? _buildFeedCard()
+        : _buildFullCard();
   }
-
-  Widget _buildCompactCard() => Consumer<FavoritesModel>(
-    builder:
-        (context, favorites, _) => Material(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: widget.onTap,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Stack(
-                  children: [
-                    _buildCardImage(
-                      width: double.infinity,
-                      height: 132,
-                      borderRadius: const BorderRadius.all(Radius.circular(16)),
-                    ),
-                    if (widget.showFavoriteButton)
-                      PositionedDirectional(
-                        top: 8,
-                        end: 8,
-                        child: IconButton(
-                          tooltip:
-                              favorites.isStoreFavorite(widget.store.id)
-                                  ? 'إزالة من المحفوظة'
-                                  : 'حفظ المطعم',
-                          style: IconButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            foregroundColor: discoveryInk,
-                          ),
-                          icon: Icon(
-                            favorites.isStoreFavorite(widget.store.id)
-                                ? Icons.favorite_rounded
-                                : Icons.favorite_border_rounded,
-                            size: 21,
-                          ),
-                          onPressed: () async {
-                            try {
-                              await favorites.toggleStoreFavorite(
-                                widget.store.id,
-                                widget.store.name,
-                                storeImage: widget.store.image,
-                                storeCategory: widget.store.category,
-                              );
-                            } catch (_) {
-                              if (context.mounted)
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'تعذر تحديث المحفوظة؛ أعد المحاولة',
-                                    ),
-                                  ),
-                                );
-                            }
-                          },
-                        ),
-                      ),
-                  ],
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 10, 4, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              widget.store.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: discoveryInk,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          _buildStatusBadge(),
-                        ],
-                      ),
-                      const SizedBox(height: 7),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.star_rounded,
-                            color: discoveryInk,
-                            size: 16,
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            widget.store.ratingLabel,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: discoveryInk,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: StorefrontValue(
-                              branchId: widget.store.id,
-                              field: StorefrontField.arrival,
-                              compact: true,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Color(0xFF647184),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 7),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.delivery_dining,
-                            size: 17,
-                            color: discoveryInk,
-                          ),
-                          const SizedBox(width: 5),
-                          Expanded(
-                            child: StorefrontValue(
-                              branchId: widget.store.id,
-                              field: StorefrontField.fee,
-                              compact: true,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: discoveryInk,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-  );
 
   Widget _buildFeedCard() => Consumer<FavoritesModel>(
     builder: (context, favorites, _) {
-      const ink = Color(0xFF00296B), muted = Color(0xFF536175);
-      const metadataStyle = TextStyle(fontSize: 13, color: muted);
+      final compact = widget.isCompact;
+      final saved = favorites.isStoreFavorite(widget.store.id);
+      final category = widget.store.categoryLabelAr;
       return RestaurantFeedTile(
-        imageAspectRatio: widget.feedImageAspectRatio,
+        compact: compact,
+        largeMetrics: widget.largeMetrics,
+        imageAspectRatio: compact ? 228 / 132 : widget.feedImageAspectRatio,
         name: widget.store.name,
         onTap: widget.onTap,
         photo: _buildCardImage(
           width: double.infinity,
           height: double.infinity,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.zero,
         ),
+        rating:
+            widget.store.ratingLabel == '—'
+                ? null
+                : arabicNumericLabel(widget.store.ratingLabel),
         favorite:
             !widget.showFavoriteButton
-                ? const SizedBox.shrink()
+                ? null
                 : IconButton(
-                  tooltip:
-                      favorites.isStoreFavorite(widget.store.id)
-                          ? 'إزالة من المحفوظة'
-                          : 'حفظ المطعم',
+                  tooltip: saved ? 'إزالة من المحفوظة' : 'حفظ في المفضلة',
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: discoveryInk,
+                  ),
                   icon: Icon(
-                    favorites.isStoreFavorite(widget.store.id)
-                        ? Icons.favorite
-                        : Icons.favorite_border,
-                    size: 24,
-                    color:
-                        favorites.isStoreFavorite(widget.store.id)
-                            ? ink
-                            : muted,
+                    saved ? Icons.favorite : Icons.favorite_border,
+                    size: 21,
                   ),
                   onPressed: () async {
                     HapticFeedback.lightImpact();
@@ -968,59 +800,62 @@ class _EnhancedRestaurantCardState extends State<EnhancedRestaurantCard> {
                     }
                   },
                 ),
-        metadata: Wrap(
-          spacing: 8,
-          runSpacing: 5,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.star_rounded, size: 16, color: ink),
-                const SizedBox(width: 3),
-                Text(widget.store.ratingLabel, style: metadataStyle),
-                if ((int.tryParse(widget.store.reviews) ?? 0) > 0)
-                  Text(' (${widget.store.reviews})', style: metadataStyle),
-              ],
-            ),
-            const Text('·', style: metadataStyle),
-            StorefrontValue(
-              branchId: widget.store.id,
-              field: StorefrontField.arrival,
-              initialPreparationMinutes: widget.store.averagePreparationMinutes,
-              requestDebounce: const Duration(milliseconds: 300),
-              style: metadataStyle,
-            ),
-            if (widget.store.category?.isNotEmpty == true) ...[
-              const Text('·', style: metadataStyle),
-              Text(widget.store.category!, style: metadataStyle),
-            ],
-          ],
+        metadata:
+            category == null
+                ? const SizedBox.shrink()
+                : Text(category, style: _cardContextStyle),
+        arrival: _buildCardMetric(
+          Icons.schedule_outlined,
+          'وقت التوصيل المتوقع',
+          _buildCardValue(StorefrontField.arrival),
         ),
-        delivery: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.delivery_dining_outlined, size: 17, color: ink),
-            const SizedBox(width: 5),
-            const Text('التوصيل ', style: metadataStyle),
-            Flexible(
-              child: StorefrontValue(
-                branchId: widget.store.id,
-                field: StorefrontField.fee,
-                requestDebounce: const Duration(milliseconds: 300),
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: ink,
-                ),
-              ),
-            ),
-          ],
+        delivery: _buildCardMetric(
+          Icons.delivery_dining_outlined,
+          'رسوم التوصيل',
+          _buildCardValue(StorefrontField.fee),
         ),
         status: widget.showStatusBadge ? _buildStatusBadge() : null,
       );
     },
   );
+
+  static const _cardContextStyle = TextStyle(
+    color: Color(0xFF536175),
+    fontSize: 14,
+  );
+
+  TextStyle get _cardMetricStyle => TextStyle(
+    fontSize: widget.largeMetrics ? 18 : (widget.isCompact ? 14 : 16),
+    fontWeight: FontWeight.w700,
+    color: discoveryInk,
+  );
+
+  Widget _buildCardValue(StorefrontField field) => StorefrontValue(
+    branchId: widget.store.id,
+    field: field,
+    compact: true,
+    fitSingleLine: true,
+    requestDebounce: const Duration(milliseconds: 300),
+    style: _cardMetricStyle,
+  );
+
+  Widget _buildCardMetric(IconData icon, String label, Widget value) {
+    return Semantics(
+      label: label,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            icon,
+            size: widget.largeMetrics ? 20 : (widget.isCompact ? 13 : 16),
+            color: const Color(0xFF455469),
+          ),
+          const SizedBox(width: 2),
+          Flexible(child: value),
+        ],
+      ),
+    );
+  }
 
   Widget _buildFullCard() {
     return Consumer<FavoritesModel>(
@@ -1073,7 +908,7 @@ class _EnhancedRestaurantCardState extends State<EnhancedRestaurantCard> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          widget.store.category ?? 'مطعم',
+                          widget.store.categoryLabelAr ?? 'متجر',
                           style: const TextStyle(
                             fontSize: 14,
                             color: Color(0xFF666666), // رمادي ثابت أكثر وضوحاً
@@ -1085,7 +920,7 @@ class _EnhancedRestaurantCardState extends State<EnhancedRestaurantCard> {
                             Icon(Icons.star, color: Colors.amber, size: 16),
                             const SizedBox(width: 4),
                             Text(
-                              widget.store.ratingLabel,
+                              arabicNumericLabel(widget.store.ratingLabel),
                               style: const TextStyle(
                                 color: Colors.black, // نص أسود واضح للتقييم
                               ),
@@ -1098,7 +933,7 @@ class _EnhancedRestaurantCardState extends State<EnhancedRestaurantCard> {
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              widget.store.time,
+                              arabicNumericLabel(widget.store.time),
                               style: TextStyle(color: Colors.grey[600]),
                             ),
                             if (widget.store.distance.isNotEmpty) ...[
@@ -1110,7 +945,7 @@ class _EnhancedRestaurantCardState extends State<EnhancedRestaurantCard> {
                               ),
                               const SizedBox(width: 4),
                               Text(
-                                widget.store.distance,
+                                arabicNumericLabel(widget.store.distance),
                                 style: TextStyle(color: Colors.grey[600]),
                               ),
                             ],

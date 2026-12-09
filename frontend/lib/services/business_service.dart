@@ -56,7 +56,9 @@ class BusinessService {
   ) async {
     try {
       final url = Uri.parse('$_baseUrl/business/$businessId/categories');
-      final response = await http.get(url, headers: await _getHeaders());
+      final response = await http
+          .get(url, headers: await _getHeaders())
+          .timeout(const Duration(seconds: 6));
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -163,7 +165,10 @@ class BusinessService {
 
   /// جلب فئات ومنتجات المطعم معاً - الطريقة الصحيحة
   static Future<Map<String, List<ProductModel>>>
-  getBusinessCategoriesAndProducts(String businessId) async {
+  getBusinessCategoriesAndProducts(
+    String businessId, {
+    bool throwOnFailure = false,
+  }) async {
     try {
       debugPrint('🔍 جاري جلب منتجات المطعم: $businessId');
 
@@ -174,7 +179,9 @@ class BusinessService {
       final url = Uri.parse('$_baseUrl/business/$businessId/products');
       debugPrint('📡 استدعاء API: $url');
 
-      final response = await http.get(url, headers: await _getHeaders());
+      final response = await http
+          .get(url, headers: await _getHeaders())
+          .timeout(const Duration(seconds: 12));
 
       debugPrint('📊 Response Status: ${response.statusCode}');
 
@@ -186,16 +193,23 @@ class BusinessService {
           final List<dynamic> productsJson = data['products'];
           debugPrint('✅ تم جلب ${productsJson.length} منتج من API');
 
-          final categories = await categoriesFuture;
+          final products =
+              productsJson.map((json) => ProductModel.fromJson(json)).toList();
+          final needsCategoryNames = products.any((product) {
+            final name = product.categoryName?.trim() ?? '';
+            return product.categoryId.trim().isNotEmpty &&
+                (name.isEmpty || _looksLikeOpaqueId(name));
+          });
+          final categories =
+              needsCategoryNames
+                  ? await categoriesFuture
+                  : const <CategoryModel>[];
           final categoryNameById = <String, String>{
             for (final category in categories)
               if (category.categoryId.trim().isNotEmpty &&
                   category.categoryName.trim().isNotEmpty)
                 category.categoryId.trim(): category.categoryName.trim(),
           };
-
-          final products =
-              productsJson.map((json) => ProductModel.fromJson(json)).toList();
 
           // تجميع المنتجات حسب الفئات مباشرة من categoryName
           final Map<String, List<ProductModel>> result = {};
@@ -250,13 +264,16 @@ class BusinessService {
       }
 
       debugPrint('❌ فشل في جلب منتجات المتجر: ${response.statusCode}');
-      if (response.statusCode != 200) {
-        debugPrint('📄 Response Body: ${response.body}');
+      if (throwOnFailure) {
+        throw StateError(
+          'Store products request failed (${response.statusCode})',
+        );
       }
       return {};
     } catch (e, stackTrace) {
       debugPrint('❌ خطأ في جلب منتجات المتجر: $e');
       debugPrint('📍 Stack trace: $stackTrace');
+      if (throwOnFailure) rethrow;
       return {};
     }
   }

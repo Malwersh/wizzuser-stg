@@ -336,7 +336,10 @@ class _AddressGateScreenState extends State<AddressGateScreen> {
       _savingSelection = false;
     }
     if (chooseBoundary && mounted) {
-      await _choosePoint(address, source: address.source == AddressSource.gps ? 'gps' : 'search');
+      await _choosePoint(
+        address,
+        source: address.source == AddressSource.gps ? 'gps' : 'search',
+      );
     }
   }
 
@@ -610,7 +613,7 @@ class _AddressGateScreenState extends State<AddressGateScreen> {
                                       SizedBox(width: 12),
                                       Expanded(
                                         child: Text(
-                                          'يمكنك استخدام زر "موقعي الحالي" للمتابعة',
+                                          'امسح البحث لاختيار موقعك على الخريطة.',
                                           style: TextStyle(
                                             color: Colors.blue[900],
                                           ),
@@ -741,62 +744,18 @@ class _AddressGateScreenState extends State<AddressGateScreen> {
             ),
             SizedBox(height: 16),
 
-            // زر استخدام الموقع الحالي
-            InkWell(
+            _addressMethod(
+              icon: Icons.my_location,
+              title: 'استخدام موقعي الحالي',
+              description: 'نحدد المنطقة حسب موقع جهازك',
               onTap: _isLoading ? null : _useCurrentLocation,
-              child: Container(
-                padding: EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  border: Border.all(color: const Color(0xffdfe6f0)),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xffeaf0f8),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.my_location,
-                        color: AppColors.secondaryDark,
-                        size: 24,
-                      ),
-                    ),
-                    SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'استخدام موقعي الحالي',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.secondaryDark,
-                            ),
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            'نحدد المنطقة حسب موقع جهازك',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: const Color(0xff748198),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Icons.chevron_left,
-                      textDirection: TextDirection.ltr,
-                      color: const Color(0xff8290a7),
-                    ),
-                  ],
-                ),
-              ),
+            ),
+            const SizedBox(height: 12),
+            _addressMethod(
+              icon: Icons.map_outlined,
+              title: 'اختيار موقعي على الخريطة',
+              description: 'ضع الدبوس عند نقطة التوصيل لتحديد منطقتك',
+              onTap: _isLoading ? null : _selectPointOnMap,
             ),
 
             const SizedBox(height: 20),
@@ -858,6 +817,72 @@ class _AddressGateScreenState extends State<AddressGateScreen> {
   }
 
   /// بناء عنصر عنوان محفوظ
+  Widget _addressMethod({
+    required IconData icon,
+    required String title,
+    required String description,
+    required VoidCallback? onTap,
+  }) => InkWell(
+    onTap: onTap,
+    child: Container(
+      padding: EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: const Color(0xffdfe6f0)),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: const Color(0xffeaf0f8),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: AppColors.secondaryDark, size: 24),
+          ),
+          SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.secondaryDark,
+                  ),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  description,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: const Color(0xff748198),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Icon(
+            Icons.chevron_left,
+            textDirection: TextDirection.ltr,
+            color: const Color(0xff8290a7),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Future<void> _selectPointOnMap() async {
+    try {
+      await _choosePoint(null, source: 'region');
+    } catch (_) {
+      if (mounted) _showErrorSnackBar('تعذر حفظ موقع التوصيل. حاول مرة أخرى.');
+    }
+  }
+
   Widget _buildSavedAddressItem(DeliveryAddress address) {
     return Padding(
       padding: EdgeInsets.only(bottom: 12),

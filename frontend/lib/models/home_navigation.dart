@@ -107,7 +107,7 @@ class HomeNavigation {
       enabled = json['enabled'] == true,
       items =
           (json['items'] as List? ?? [])
-              .take(20)
+              .take(51)
               .map(
                 (x) =>
                     HomeNavigationItem.fromJson(Map<String, dynamic>.from(x)),

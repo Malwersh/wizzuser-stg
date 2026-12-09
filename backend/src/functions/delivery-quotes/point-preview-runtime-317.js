@@ -106037,6 +106037,8 @@ function createStagingDeliveryPricingContext(options) {
         "platformSuspended",
         "ordersBlocked",
         "deletionRequestId",
+        "isDeleted",
+        "deletedAt",
         "version",
         "updatedAt",
         "orderReceptionSettings",
@@ -106045,7 +106047,7 @@ function createStagingDeliveryPricingContext(options) {
       options.pointPreview ? Promise.resolve({ addressId: "POINT_PREVIEW", userId: "POINT_PREVIEW", ...location(options.pointPreview.point) }) : get3(tables.addresses, { addressId }, ["addressId", "userId", "latitude", "longitude", "deletionRequestId", "updatedAt", "version"]),
       needPricing ? get3(tables.policy, { pk: "OPERATIONAL_SETTINGS#DELIVERY_PRICING", sk: "CURRENT" }, ["pk", "sk", "version", "values"]) : void 0
     ]);
-    if (!branch || branch.businessId !== branchId || branch.branchId !== void 0 && branch.branchId !== branchId || !id2(branch.ownerId) || branch.cognitoUserId !== branch.ownerId || has(branch, "deletionRequestId") || !["approved", "active"].includes(branch.status) || branch.isActive !== true || has(branch, "onboardingSchemaVersion") && (branch.onboardingComplete !== true || branch.acceptingOrders !== true) || has(branch, "platformSuspended") && branch.platformSuspended !== false || has(branch, "ordersBlocked") && branch.ordersBlocked !== false) return fail2("BRANCH_UNAVAILABLE");
+    if (!branch || branch.businessId !== branchId || branch.branchId !== void 0 && branch.branchId !== branchId || !id2(branch.ownerId) || branch.cognitoUserId !== branch.ownerId || has(branch, "deletionRequestId") || !["approved", "active"].includes(branch.status) || branch.isActive !== true || has(branch, "onboardingSchemaVersion") && (branch.onboardingComplete !== true || (!options.pointPreview && branch.acceptingOrders !== true)) || (options.pointPreview && (branch.isDeleted === true || branch.deletedAt != null)) || has(branch, "platformSuspended") && branch.platformSuspended !== false || has(branch, "ordersBlocked") && branch.ordersBlocked !== false) return fail2("BRANCH_UNAVAILABLE");
     if (!address || address.addressId !== addressId || address.userId !== userId || has(address, "deletionRequestId")) return fail2("ADDRESS_UNAVAILABLE");
     let bundle = { deliveryRules: [], driverRules: [] };
     if (needPricing) {
@@ -106534,7 +106536,7 @@ function createStagingDeliveryFundingReader(options) {
       const r12 = input;
       if (Object.keys(r12).sort().join(",") !== "branchId,policyPin" || !quoteEntityIdValid(r12.branchId) || !r12.policyPin || !quoteEntityIdValid(r12.policyPin.policyId) || !Number.isSafeInteger(r12.policyPin.version) || r12.policyPin.version < 1) return fail7();
       const branchKey = { businessId: r12.branchId }, branch = await get3(B3, branchKey);
-      if (branch.businessId !== r12.branchId || !quoteEntityIdValid(branch.ownerId) || branch.cognitoUserId !== branch.ownerId || !quoteEntityIdValid(branch.organizationId) || branch.isActive !== true || branch.status !== "approved" || branch.deletionRequestId != null || branch.deletedAt != null || branch.isDeleted === true || branch.platformSuspended === true || branch.ordersBlocked === true || branch.onboardingSchemaVersion !== void 0 && (branch.onboardingComplete !== true || branch.acceptingOrders !== true)) return fail7();
+      if (branch.businessId !== r12.branchId || !quoteEntityIdValid(branch.ownerId) || branch.cognitoUserId !== branch.ownerId || !quoteEntityIdValid(branch.organizationId) || branch.isActive !== true || branch.status !== "approved" || branch.deletionRequestId != null || branch.deletedAt != null || branch.isDeleted === true || branch.platformSuspended === true || branch.ordersBlocked === true || branch.onboardingSchemaVersion !== void 0 && (branch.onboardingComplete !== true || (options.storefrontPreview !== true && branch.acceptingOrders !== true))) return fail7();
       const orgKey = { pk: "PERSON#" + branch.ownerId, sk: "ORGANIZATION#" + branch.organizationId };
       const key = { pk: "DELIVERY_FUNDING#" + r12.policyPin.policyId, sk: "CURRENT" };
       const [org, current] = await Promise.all([get3(P, orgKey), get3(S3, key)]);
@@ -106598,16 +106600,16 @@ function createStagingPointStorefrontPreview317(options) {
     const r12 = pointSelection317(value);
     const context2 = createStagingDeliveryPricingContext({ db, authenticateCustomer: /* @__PURE__ */ __name(async () => {
       throw Error("PUBLIC_PREVIEW_IS_NOT_CUSTOMER_AUTH");
-    }, "authenticateCustomer"), router: options.createRouter(db), now, pointPreview: { point: r12.point, regionId: r12.regionId } });
+    }, "authenticateCustomer"), router: options.createRouter(db), now, pointPreview: { point: r12.point, regionId: r12.regionId }, catalogPreview: options.catalogPreview });
     const priced = await context2.calculate({ branchId: r12.branchId, addressId: "POINT_PREVIEW" });
     let fee = priced.calculation.customerDeliveryFee, minimum = minimumOrderIqd({ minimum_order: priced.minimumOrderAmountIqd }), mode = "CALCULATED";
     const rule = priced.pricingRequest.rules.find((x4) => x4.id === priced.calculation.rule.id && x4.version === priced.calculation.rule.version);
     if (!rule || rule.effectiveTo !== null && typeof rule.effectiveTo !== "string") return fail8("PRICING_CONTEXT_CHANGED");
     let expires = Math.min(Date.parse(priced.binding.route.expiresAt), rule.effectiveTo === null ? Infinity : Date.parse(rule.effectiveTo));
-    if (priced.context.merchantId !== "UNBOUND_MERCHANT") {
+    if (options.catalogPreview !== true && priced.context.merchantId !== "UNBOUND_MERCHANT") {
       const branch = (await db.send(new import_lib_dynamodb4.GetCommand({ TableName: "WhizzMerchants_Businesses", Key: { businessId: r12.branchId }, ConsistentRead: true }))).Item;
       if (!branch || branch.organizationId !== priced.context.merchantId) return fail8("DELIVERY_POLICY_UNAVAILABLE");
-      const reader = createStagingDeliveryFundingReader({ db, now, lifecycleReadMode: "GET" });
+      const reader = createStagingDeliveryFundingReader({ db, now, lifecycleReadMode: "GET", storefrontPreview: true });
       let cursor3, count = 0, active = 0;
       const seen = /* @__PURE__ */ new Set();
       const matches = [];

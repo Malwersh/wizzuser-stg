@@ -1,3 +1,5 @@
+import '../services/restaurant_availability_service.dart';
+import '../utils/currency_format.dart';
 import 'menu_item_price.dart';
 import 'storefront_value.dart';
 import 'package:flutter/material.dart';
@@ -13,7 +15,7 @@ class RestaurantHeroDetails extends StatelessWidget {
   final String? ratingOverride;
   final String? reviewsOverride;
   final String? addressOverride;
-  final bool? acceptingOrders;
+  final RestaurantDisplayStatus? displayStatus;
   const RestaurantHeroDetails({
     super.key,
     required this.store,
@@ -22,7 +24,7 @@ class RestaurantHeroDetails extends StatelessWidget {
     this.ratingOverride,
     this.reviewsOverride,
     this.addressOverride,
-    this.acceptingOrders,
+    this.displayStatus,
   });
   @override
   Widget build(BuildContext context) {
@@ -72,12 +74,10 @@ class RestaurantHeroDetails extends StatelessWidget {
                         color: ink,
                       ),
                     ),
-                    if (store.category?.isNotEmpty == true) ...[
+                    if (store.categoryLabelAr != null) ...[
                       const SizedBox(height: 4),
                       Text(
-                        store.category == 'restaurant'
-                            ? 'مطعم'
-                            : store.category!,
+                        store.categoryLabelAr!,
                         style: TextStyle(fontSize: 13, color: muted),
                       ),
                     ],
@@ -102,7 +102,7 @@ class RestaurantHeroDetails extends StatelessWidget {
                   children: [
                     Icon(Icons.star_rounded, color: ink, size: 18),
                     Text(
-                      rating,
+                      arabicNumericLabel(rating),
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
@@ -111,27 +111,31 @@ class RestaurantHeroDetails extends StatelessWidget {
                     ),
                     if (int.tryParse(reviews) != null && int.parse(reviews) > 0)
                       Text(
-                        '($reviews تقييم)',
+                        '(${arabicNumericLabel(reviews)} تقييم)',
                         style: TextStyle(fontSize: 12, color: muted),
                       ),
                   ],
                 ),
               ),
-              if (acceptingOrders != null)
+              if (displayStatus case final status?)
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color:
-                        acceptingOrders!
-                            ? const Color(0xFF23744C)
-                            : const Color(0xFFC62828),
+                    color: switch (status) {
+                      RestaurantDisplayStatus.open => const Color(0xFF23744C),
+                      RestaurantDisplayStatus.busy => const Color(0xFF984A18),
+                      RestaurantDisplayStatus.closed => const Color(0xFFC62828),
+                      RestaurantDisplayStatus.unavailable => const Color(
+                        0xFF536175,
+                      ),
+                    },
                     borderRadius: BorderRadius.circular(7),
                   ),
                   child: Text(
-                    acceptingOrders! ? 'مفتوح' : 'مغلق',
+                    status.label,
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 11,
@@ -173,7 +177,11 @@ class RestaurantHeroDetails extends StatelessWidget {
                     branchId: store.id,
                     field: StorefrontField.distance,
                     items: const [],
-                    style: TextStyle(fontSize: 12, color: muted),
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: ink,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
@@ -205,53 +213,41 @@ class RestaurantSummaryCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(18),
       border: Border.all(color: const Color(0xFFE6E9EE)),
     ),
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final width = (constraints.maxWidth / 3).clamp(126.0, 190.0).toDouble();
-        return SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(vertical: 13),
-          child: IntrinsicHeight(
-            child: Row(
-              children: [
-                SizedBox(
-                  width: width,
-                  child: _metric(
-                    'رسوم التوصيل',
-                    StorefrontField.fee,
-                    Icons.delivery_dining_rounded,
-                  ),
-                ),
-                const VerticalDivider(
-                  width: 1,
-                  thickness: 1,
-                  color: Color(0xFFE6E9EE),
-                ),
-                SizedBox(
-                  width: width,
-                  child: StorefrontMinimum(
-                    branchId: store.id,
-                    metricLayout: true,
-                  ),
-                ),
-                const VerticalDivider(
-                  width: 1,
-                  thickness: 1,
-                  color: Color(0xFFE6E9EE),
-                ),
-                SizedBox(
-                  width: width,
-                  child: _metric(
-                    'وقت التحضير',
-                    StorefrontField.preparation,
-                    Icons.restaurant_outlined,
-                  ),
-                ),
-              ],
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 13),
+      child: IntrinsicHeight(
+        child: Row(
+          children: [
+            Expanded(
+              child: _metric(
+                'رسوم التوصيل',
+                StorefrontField.fee,
+                Icons.delivery_dining_rounded,
+              ),
             ),
-          ),
-        );
-      },
+            const VerticalDivider(
+              width: 1,
+              thickness: 1,
+              color: Color(0xFFE6E9EE),
+            ),
+            Expanded(
+              child: StorefrontMinimum(branchId: store.id, metricLayout: true),
+            ),
+            const VerticalDivider(
+              width: 1,
+              thickness: 1,
+              color: Color(0xFFE6E9EE),
+            ),
+            Expanded(
+              child: _metric(
+                'وقت التحضير',
+                StorefrontField.preparation,
+                Icons.restaurant_outlined,
+              ),
+            ),
+          ],
+        ),
+      ),
     ),
   );
 
@@ -263,7 +259,7 @@ class RestaurantSummaryCard extends StatelessWidget {
         field: field,
         initialPreparationMinutes: store.averagePreparationMinutes,
         style: const TextStyle(
-          fontSize: 16,
+          fontSize: 18,
           fontWeight: FontWeight.w700,
           color: Color(0xFF00296B),
         ),

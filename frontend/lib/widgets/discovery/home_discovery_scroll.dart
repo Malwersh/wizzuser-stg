@@ -7,6 +7,7 @@ class HomeDiscoveryScroll extends StatefulWidget {
   final Color? promotionBackground;
   final Widget Function(bool promotionVisible)? headerBuilder;
   final ScrollController controller;
+  final RefreshCallback? onRefresh;
   const HomeDiscoveryScroll({
     super.key,
     required this.header,
@@ -16,6 +17,7 @@ class HomeDiscoveryScroll extends StatefulWidget {
     this.promotion,
     this.promotionBackground,
     this.headerBuilder,
+    this.onRefresh,
   });
   @override
   State<HomeDiscoveryScroll> createState() => _HomeDiscoveryScrollState();
@@ -34,60 +36,69 @@ class _HomeDiscoveryScrollState extends State<HomeDiscoveryScroll> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      widget.headerBuilder?.call(widget.promotion != null && _visible) ??
-          widget.header,
-      Expanded(
-        child: NotificationListener<ScrollNotification>(
-          onNotification: _onScroll,
-          child: AnimatedBuilder(
-            animation: widget.controller,
-            builder: (context, child) {
-              final offset =
-                  widget.controller.hasClients ? widget.controller.offset : 0.0;
-              return Stack(
-                children: [
-                  if (widget.promotion != null && offset < 0)
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      height: -offset + 1,
-                      child: ColoredBox(
-                        key: const Key('promotion-overscroll-background'),
-                        color: widget.promotionBackground ?? Colors.white,
-                      ),
-                    ),
-                  child!,
-                ],
-              );
-            },
-            child: CustomScrollView(
-              controller: widget.controller,
-              slivers: [
-                SliverToBoxAdapter(
-                  child: SizedBox(
-                    key: _promotionKey,
-                    child: widget.promotion ?? const SizedBox.shrink(),
+  Widget build(BuildContext context) {
+    final onRefresh = widget.onRefresh;
+    final scroll = NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: AnimatedBuilder(
+        animation: widget.controller,
+        builder: (context, child) {
+          final offset =
+              widget.controller.hasClients ? widget.controller.offset : 0.0;
+          return Stack(
+            children: [
+              if (widget.promotion != null && offset < 0)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: -offset + 1,
+                  child: ColoredBox(
+                    key: const Key('promotion-overscroll-background'),
+                    color: widget.promotionBackground ?? Colors.white,
                   ),
                 ),
-                if (widget.promotion != null)
-                  const SliverToBoxAdapter(child: SizedBox(height: 8)),
-                PinnedHeaderSliver(
-                  child: Material(color: Colors.white, child: widget.filters),
-                ),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 110),
-                    child: widget.content,
-                  ),
-                ),
-              ],
+              child!,
+            ],
+          );
+        },
+        child: CustomScrollView(
+          controller: widget.controller,
+          physics:
+              onRefresh == null ? null : const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(
+              child: SizedBox(
+                key: _promotionKey,
+                child: widget.promotion ?? const SizedBox.shrink(),
+              ),
             ),
-          ),
+            if (widget.promotion != null)
+              const SliverToBoxAdapter(child: SizedBox(height: 8)),
+            PinnedHeaderSliver(
+              child: Material(color: Colors.white, child: widget.filters),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 110),
+                child: widget.content,
+              ),
+            ),
+          ],
         ),
       ),
-    ],
-  );
+    );
+    return Column(
+      children: [
+        widget.headerBuilder?.call(widget.promotion != null && _visible) ??
+            widget.header,
+        Expanded(
+          child:
+              onRefresh == null
+                  ? scroll
+                  : RefreshIndicator(onRefresh: onRefresh, child: scroll),
+        ),
+      ],
+    );
+  }
 }

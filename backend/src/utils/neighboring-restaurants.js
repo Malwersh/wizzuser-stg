@@ -6,6 +6,13 @@ const { isIP } = require('node:net');
 const previewPageSize = 8;
 const expandedModes = new Set(['SAME_DISTRICT', 'SAME_GOVERNORATE', 'ADJACENT_REGIONS']);
 
+function isPublishedRestaurant(business) {
+ return business.isActive === true && ['approved', 'active'].includes(business.status) &&
+  (business.onboardingSchemaVersion === undefined || business.onboardingComplete === true) &&
+  business.platformSuspended !== true && business.ordersBlocked !== true &&
+  business.isDeleted !== true && business.deletedAt == null && business.deletionRequestId == null;
+}
+
 function createNeighboringRestaurants({ db, sdk, tables, regionApi, preview }) {
  async function prepare(regionId, point) {
   if (!point || !tables.policy || !preview) return null;
@@ -56,7 +63,7 @@ function createNeighboringRestaurants({ db, sdk, tables, regionApi, preview }) {
  }
 
  function candidate(search, business, latitude, longitude) {
-  if (!search || !business.businessId || business.acceptingOrders === false || business.ordersBlocked === true ||
+  if (!search || !business.businessId || business.ordersBlocked === true ||
       !Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
   const distanceKm = haversineDistance(search.point.latitude, search.point.longitude, latitude, longitude);
   if (distanceKm > search.maxKm) return null;
@@ -104,4 +111,4 @@ function buildNeighboringRestaurants({ db, sdk, regionApi, sourceIp, env = proce
  });
 }
 
-module.exports = { createNeighboringRestaurants, buildNeighboringRestaurants, previewPageSize };
+module.exports = { createNeighboringRestaurants, buildNeighboringRestaurants, previewPageSize, isPublishedRestaurant };

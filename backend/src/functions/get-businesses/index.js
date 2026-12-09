@@ -131,6 +131,7 @@ const handler = async (event) => {
                     business_photo_url: item.businessPhotoUrl || item.business_photo_url,
                     business_type: item.businessType || item.business_type,
                     businessTypeId: item.businessTypeId || item.business_type_id || null,
+                    businessTypeLabelAr: item.businessTypeLabelAr || null,
                     publishedCuisineIds: item.publishedCuisineIds || [],
                     phone: item.phoneNumber || item.phone_number,
                     email: item.email,

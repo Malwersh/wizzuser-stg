@@ -297,7 +297,7 @@ class MealChoiceGroup extends StatelessWidget {
                             !option.isAvailable
                                 ? 'غير متوفر'
                                 : option.extraPrice > 0
-                                ? '+ ${formatIqd(option.extraPrice)}'
+                                ? '+ ${formatIqd(option.extraPrice, arabic: true)}'
                                 : 'بدون زيادة',
                             style: TextStyle(
                               fontSize: 12,
@@ -354,7 +354,7 @@ class CustomerOrderActionBar extends StatelessWidget {
             icon: const Icon(Icons.remove, size: 20),
           ),
           Text(
-            '$quantity',
+            formatArabicNumber(quantity),
             style: const TextStyle(
               color: discoveryInk,
               fontWeight: FontWeight.w600,
@@ -427,7 +427,7 @@ class CustomerOrderActionBar extends StatelessWidget {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
-                          formatIqd(total),
+                          formatIqd(total, arabic: true),
                           textDirection: TextDirection.rtl,
                           style: const TextStyle(
                             fontSize: 14,

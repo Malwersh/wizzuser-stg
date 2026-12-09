@@ -108,6 +108,7 @@ const handler = async (event) => {
                 result.Item.logoUrl, result.Item.imageUrl].find(url => typeof url === 'string' && url.trim())?.trim(),
             business_type: result.Item.businessType || result.Item.business_type,
             businessTypeId: result.Item.businessTypeId || null,
+            businessTypeLabelAr: result.Item.businessTypeLabelAr || null,
             publishedCuisineIds: result.Item.publishedCuisineIds || [],
             phone: result.Item.phoneNumber || result.Item.phone_number,
             email: result.Item.email,

@@ -1,3 +1,4 @@
+import 'package:foodapp_user/services/restaurant_availability_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:foodapp_user/models/store.dart';
@@ -27,7 +28,8 @@ void main() {
         distance: '2 كم',
         time: '20–30 دقيقة',
         address: 'بغداد',
-        category: 'مشويات',
+        category: 'restaurant',
+        businessTypeLabelAr: 'مشويات',
       );
       await tester.pumpWidget(
         MaterialApp(
@@ -39,6 +41,17 @@ void main() {
                   textDirection: TextDirection.rtl,
                   child: RestaurantHeroDetails(
                     store: store,
+                    displayStatus: RestaurantDisplayStatus.resolve(
+                      store,
+                      RestaurantAvailabilityStatus(
+                        businessId: store.id,
+                        isAvailable: false,
+                        acceptingOrders: false,
+                        isWithinWorkingHours: true,
+                        workingHours: const {},
+                        checkedAt: DateTime(2026),
+                      ),
+                    ),
                     onDetails: () => opened = true,
                     addressOverride: address,
                   ),
@@ -49,12 +62,15 @@ void main() {
         ),
       );
       expect(find.text('مطعم فتوش'), findsOneWidget);
-      expect(find.text('4.6'), findsOneWidget);
+      expect(find.text('مشغول'), findsOneWidget);
+      expect(find.text('مغلق'), findsNothing);
+      expect(find.text('٤٫٦'), findsOneWidget);
       expect(find.text('مشويات'), findsOneWidget);
+      expect(find.text('restaurant'), findsNothing);
       expect(find.text(address), findsOneWidget);
       expect(find.text('بغداد'), findsNothing);
       expect(tester.takeException(), isNull);
-      expect(find.text('(120 تقييم)'), findsOneWidget);
+      expect(find.text('(١٢٠ تقييم)'), findsOneWidget);
       await tester.tap(find.byTooltip('معلومات المطعم'));
       expect(opened, isTrue);
     },
@@ -90,7 +106,7 @@ void main() {
         ),
       );
       await mount(true);
-      expect(find.text('3,500 د.ع'), findsOneWidget);
+      expect(find.text('٣٬٥٠٠ د.ع'), findsOneWidget);
       await tester.tap(find.byTooltip('إضافة إلى السلة'));
       await tester.tap(find.text('كباب'));
       expect(added, 1);
@@ -135,7 +151,7 @@ void main() {
         ),
       );
       await mount(true);
-      expect(find.text('3,500 د.ع'), findsOneWidget);
+      expect(find.text('٣٬٥٠٠ د.ع'), findsOneWidget);
       await tester.tap(find.byTooltip('إضافة إلى السلة'));
       await tester.tap(find.text('كباب'));
       expect(added, 1);

@@ -54,7 +54,7 @@ const event = (resource, extra = {}) => ({
 test('storefront sends public fields only and excludes closed or deleted listings', async () => {
   const api = runtime({
     businesses: [
-      { businessId: 'visible', isActive: true, ownerId: 'private', address: { city: 'بغداد', region: 'الكرادة', fullAddress: 'الحي السكني', phone: 'private' } },
+      { businessId: 'visible', isActive: true, businessType: 'restaurant', businessTypeLabelAr: 'مشويات', ownerId: 'private', address: { city: 'بغداد', region: 'الكرادة', fullAddress: 'الحي السكني', phone: 'private' } },
       { businessId: 'deleted', isActive: true, deletedAt: '2026-10-01' },
       { businessId: 'off', isActive: false },
     ],
@@ -65,6 +65,7 @@ test('storefront sends public fields only and excludes closed or deleted listing
   const listings = JSON.parse(response.body).data.businesses;
   assert.deepEqual(listings.map(row => row.businessId), ['visible']);
   assert.equal(listings[0].ownerId, undefined);
+  assert.equal(listings[0].businessTypeLabelAr, 'مشويات');
   assert.deepEqual(listings[0].address, { city: 'بغداد', region: 'الكرادة', fullAddress: 'الحي السكني' });
 });
 
