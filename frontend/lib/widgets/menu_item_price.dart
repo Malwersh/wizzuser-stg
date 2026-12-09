@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import '../services/menu_offer_pricing.dart';
-import 'package:intl/intl.dart';
+import '../utils/currency_format.dart';
 
-String _money(num v) => '${NumberFormat('#,##0.###', 'en').format(v)} د.ع';
+String _money(num amount) => formatIqd(amount, arabic: true);
 
 class MenuItemPrice extends StatelessWidget {
   final String branch, product;
@@ -31,7 +31,7 @@ class MenuItemPrice extends StatelessWidget {
         return Text(
           _money(original * quantity),
           style: const TextStyle(
-            fontSize: 14,
+            fontSize: 17,
             fontWeight: FontWeight.w600,
             color: Color(0xFF00296B),
           ),
@@ -44,7 +44,7 @@ class MenuItemPrice extends StatelessWidget {
           Text(
             _money(p.unit.netFils / 1000 * quantity),
             style: const TextStyle(
-              fontSize: 15,
+              fontSize: 18,
               fontWeight: FontWeight.w700,
               color: Color(0xFF087345),
             ),

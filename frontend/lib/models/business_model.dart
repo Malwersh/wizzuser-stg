@@ -199,6 +199,9 @@ class BusinessModel {
                 ? json['address']['fullAddress'] ??
                     json['address']['full_address']
                 : json['fullAddress'] ?? json['full_address'],
+        'businessTypeLabelAr':
+            json['businessTypeLabelAr'] ??
+            json['metadata']?['businessTypeLabelAr'],
         'publishedCuisineIds':
             json['publishedCuisineIds'] ??
             json['metadata']?['publishedCuisineIds'] ??
@@ -337,20 +340,20 @@ class BusinessModel {
       return text.isEmpty ? const [] : [text];
     }
 
-    String normalized(String text) => text
-        .replaceAll(RegExp(r'[،,]+'), ' ')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim()
-        .toLowerCase();
+    String normalized(String text) =>
+        text
+            .replaceAll(RegExp(r'[،,]+'), ' ')
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim()
+            .toLowerCase();
 
-    final geography = ['district', 'city', 'country']
-        .map((key) => read(address[key]))
-        .where((value) => value.isNotEmpty)
-        .toSet();
+    final geography =
+        ['district', 'city', 'country']
+            .map((key) => read(address[key]))
+            .where((value) => value.isNotEmpty)
+            .toSet();
     final labels = geography.map(normalized).toSet();
-    final lines = <String>[
-      if (geography.isNotEmpty) geography.join('، '),
-    ];
+    final lines = <String>[if (geography.isNotEmpty) geography.join('، ')];
     if (lines.isNotEmpty) labels.add(normalized(lines.first));
 
     void add(String line) {

@@ -16,6 +16,7 @@ import '../widgets/interface_product_section.dart';
 import '../services/menu_offer_pricing.dart';
 import '../widgets/discovery/customer_components.dart';
 import '../utils/readable_colors.dart';
+import '../utils/currency_format.dart';
 import '../services/storefront_pricing.dart';
 import '../widgets/storefront_value.dart';
 import 'dart:developer' as developer;
@@ -107,6 +108,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
   // البيانات من الباك إند
   Map<String, List<ProductModel>> _categoryProducts = {};
   bool _isLoading = true;
+  bool _menuRequestInProgress = false;
   String? _error;
   final Map<String, GlobalKey> _keys = {};
   bool _openedInitialCategory = false;
@@ -272,6 +274,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     _pollingUpdatesSubscription?.cancel();
 
     // 🆕 إيقاف menu polling باستخدام reference محفوظة
+    _menuProvider?.removeListener(_onMenuVersionChanged);
     _menuProvider?.stopPolling();
 
     // إلغاء الاشتراك من SubscriptionManager
@@ -296,22 +299,20 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     // بدء polling مع interval 30 ثانية
     _menuProvider!.startPolling(widget.store.id);
 
-    // إضافة listener للتحديثات
-    _menuProvider!.addListener(() {
-      if (mounted && !_menuProvider!.isLoading) {
-        developer.log('🔔 تحديث متاح للمنيو - إعادة التحميل...');
-        _loadBusinessData();
-      }
-    });
+    _menuProvider!.addListener(_onMenuVersionChanged);
+  }
 
-    developer.log('✅ Menu polling بدأ بنجاح');
+  void _onMenuVersionChanged() {
+    if (mounted && _dataLoaded && _menuProvider?.isLoading == false) {
+      _loadBusinessData(force: true, showLoading: false);
+    }
   }
 
   Future<void> _loadBusinessData({
     bool force = false,
     bool showLoading = true,
   }) async {
-    if (!mounted) return;
+    if (!mounted || _menuRequestInProgress) return;
 
     // منع التحميل المتكرر إذا كانت البيانات موجودة بالفعل (إلا عند السحب للتحديث)
     if (!force &&
@@ -322,6 +323,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
       return;
     }
 
+    _menuRequestInProgress = true;
     if (showLoading) {
       setState(() {
         _isLoading = true;
@@ -341,6 +343,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
       final categoryProducts =
           await BusinessService.getBusinessCategoriesAndProducts(
             widget.store.id,
+            throwOnFailure: true,
           );
 
       if (!mounted) return;
@@ -453,11 +456,14 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
       developer.log('❌ خطأ في تحميل البيانات: $e');
       if (mounted) {
         setState(() {
-          _error = e.toString();
           _isLoading = false;
-          _dataLoaded = false; // إعادة تعيين حالة التحميل عند الخطأ
+          if (!_dataLoaded || showLoading) {
+            _error = 'تعذر تحميل المنيو. تحقق من اتصالك وأعد المحاولة.';
+          }
         });
       }
+    } finally {
+      _menuRequestInProgress = false;
     }
   }
 
@@ -833,6 +839,10 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                 children: [
                   Scaffold(
                     backgroundColor: Colors.white,
+                    appBar:
+                        _isLoading || _error != null
+                            ? AppBar(title: Text(widget.store.name))
+                            : null,
                     body:
                         _isLoading
                             ? _buildLoadingWidget()
@@ -886,8 +896,6 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
   }
 
   Widget _buildMainContent() {
-    final canAcceptOrders = _canRestaurantAcceptOrders();
-
     return Stack(
       children: [
         RefreshIndicator(
@@ -913,7 +921,10 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                     ratingOverride: _freshRating,
                     reviewsOverride: _freshReviewCount,
                     addressOverride: _storeInfoAddress,
-                    acceptingOrders: canAcceptOrders,
+                    displayStatus: RestaurantDisplayStatus.resolve(
+                      widget.store,
+                      _availabilityStatus,
+                    ),
                     onDetails: _showStoreInfoBottomSheet,
                   ),
                 ),
@@ -1058,7 +1069,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
             ),
             const SizedBox(height: 24),
             ElevatedButton.icon(
-              onPressed: _loadBusinessData,
+              onPressed: () => _loadBusinessData(force: true),
               icon: const Icon(Icons.refresh, color: AppColors.secondary),
               label: const Text(
                 'إعادة المحاولة',
@@ -1590,7 +1601,9 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                               _buildInfoRow(
                                 Icons.star,
                                 'التقييم',
-                                _freshRating ?? widget.store.ratingLabel,
+                                arabicNumericLabel(
+                                  _freshRating ?? widget.store.ratingLabel,
+                                ),
                               ),
                               _buildInfoRow(
                                 Icons.timer_outlined,
@@ -1650,7 +1663,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                                     'الحد الأدنى للأصناف',
                                     minimum == null
                                         ? 'غير محدد'
-                                        : '$minimum د.ع',
+                                        : formatIqd(minimum, arabic: true),
                                   );
                                 },
                               ),
@@ -1661,13 +1674,11 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                                   'العنوان',
                                   _storeInfoAddress ?? widget.store.address,
                                 ),
-                              if (widget.store.category != null)
+                              if (widget.store.categoryLabelAr != null)
                                 _buildInfoRow(
                                   Icons.restaurant_menu,
                                   'الفئة',
-                                  widget.store.category == 'restaurant'
-                                      ? 'مطعم'
-                                      : widget.store.category!,
+                                  widget.store.categoryLabelAr!,
                                 ),
 
                               const SizedBox(height: 24),
@@ -1774,9 +1785,9 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    '${products.length}',
+                    formatArabicNumber(products.length),
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 15,
                       color: Colors.black,
                       fontWeight: FontWeight.bold,
                     ),
@@ -2452,9 +2463,9 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     if (status == null || status.statusCheckFailed) {
       return 'تعذر التحقق من حالة استقبال الطلبات';
     }
-    if (!status.isAvailable) {
-      if (!status.isWithinWorkingHours) return 'مغلق حالياً';
-      return 'لا يستقبل الطلبات حالياً';
+    final displayStatus = RestaurantDisplayStatus.resolve(widget.store, status);
+    if (displayStatus != RestaurantDisplayStatus.open) {
+      return '${displayStatus.label} حالياً';
     }
     final day = _getDayNameFromWeekday(baghdadStoreTime().weekday);
     final closing =
@@ -3837,7 +3848,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                       Row(
                         children: [
                           Text(
-                            '${product.price.toStringAsFixed(0)} د.ع',
+                            formatIqd(product.price, arabic: true),
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,

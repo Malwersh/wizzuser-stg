@@ -466,6 +466,7 @@ class _MapScreenState extends State<MapScreen> {
       time: business.deliveryTime,
       address: business.address,
       category: business.businessType,
+      businessTypeLabelAr: business.metadata?['businessTypeLabelAr']?.toString(),
       combos: const [],
       sandwiches: const [],
       drinks: const [],

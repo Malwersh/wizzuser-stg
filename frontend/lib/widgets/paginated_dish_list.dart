@@ -134,7 +134,7 @@ class PaginatedDishList extends StatelessWidget {
                   Row(
                     children: [
                       Text(
-                        '${formatIqd(dish.price)}',
+                        formatIqd(dish.price, arabic: true),
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,

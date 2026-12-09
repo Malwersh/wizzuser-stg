@@ -65,14 +65,23 @@ class _ActiveRegionTreeState extends State<ActiveRegionTree> {
           child: Center(child: CircularProgressIndicator()),
         );
       if (snapshot.hasError)
-        return Column(
-          children: [
-            const Text('تعذر تحميل المناطق المفتوحة.'),
-            TextButton(
-              onPressed: () => setState(_load),
-              child: const Text('إعادة المحاولة'),
+        return SizedBox(
+          width: double.infinity,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Column(
+              children: [
+                const Text(
+                  'تعذر تحميل المناطق المفتوحة.',
+                  textAlign: TextAlign.center,
+                ),
+                TextButton(
+                  onPressed: () => setState(_load),
+                  child: const Text('إعادة المحاولة'),
+                ),
+              ],
             ),
-          ],
+          ),
         );
       final regions = snapshot.data ?? [];
       if (regions.isEmpty)

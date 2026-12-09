@@ -1049,8 +1049,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// 🆕 جلب المطاعم بناءً على عنوان التوصيل - REWRITTEN
   Future<void> _loadBusinessesByDeliveryAddress(
-    DeliveryAddress? deliveryAddress,
-  ) async {
+    DeliveryAddress? deliveryAddress, {
+    bool manualRefresh = false,
+  }) async {
+    final browsing = BrowsingLocationService.instance.selection;
+    if (browsing == null && deliveryAddress == null) return;
     developer.log('═══════════════════════════════════════════════════');
     developer.log('🚀🚀🚀 START: _loadBusinessesByDeliveryAddress');
     developer.log('⏰ Timestamp: ${DateTime.now().toIso8601String()}');
@@ -1075,8 +1078,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     try {
       // ✅ استدعاء API بناءً على العنوان/المنطقة
       developer.log('📡 استدعاء API: fetchRestaurantsByDeliveryAddress');
-      final browsing = BrowsingLocationService.instance.selection;
-      if (browsing == null && deliveryAddress == null) return;
       final response =
           browsing != null
               ? await RestaurantFetchingService.instance
@@ -1245,13 +1246,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       developer.log('❌ خطأ في جلب المطاعم: $e');
       if (mounted && loadGeneration == _addressLoadGeneration) {
         setState(() {
-          _allRealBusinesses = [];
-          _newBusinesses = [];
-          _nearbyBusinesses = [];
+          if (!manualRefresh) {
+            _allRealBusinesses = [];
+            _newBusinesses = [];
+            _nearbyBusinesses = [];
+          }
           _isLoadingRealData = false;
         });
+        if (manualRefresh) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('تعذّر تحديث المطاعم. حاول مرة أخرى.'),
+            ),
+          );
+        }
       }
     }
+  }
+
+  Future<void> _refreshHomeRestaurants() async {
+    await _loadBusinessesByDeliveryAddress(
+      _deliveryAddressManager.activeAddress,
+      manualRefresh: true,
+    );
   }
 
   /// 🆕 إعادة جلب المطاعم عند تغيير العنوان من AddressDropdown
@@ -1921,6 +1938,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       time: preview?.arrivalText ?? '',
       address: business.address,
       category: business.businessType,
+      businessTypeLabelAr: business.metadata?['businessTypeLabelAr']?.toString(),
       sponsored: business.metadata?['sponsored'] == true,
       // معلومات حالة المطعم الجديدة - use actual business fields
       isOnline: business.isOnline,
@@ -2338,6 +2356,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           promotion: promotion,
           promotionBackground: background,
           controller: _storesController,
+          onRefresh: _refreshHomeRestaurants,
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -3059,66 +3078,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
                 if (section.layout == 'compactList')
                   for (final store in stores)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 5,
-                      ),
-                      child: Material(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        child: ListTile(
-                          contentPadding: const EdgeInsets.all(10),
-                          leading: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: SizedBox(
-                              width: 66,
-                              height: 66,
-                              child:
-                                  store.image.isEmpty
-                                      ? const Icon(
-                                        Icons.restaurant_rounded,
-                                        color: discoveryInk,
-                                      )
-                                      : Image.network(
-                                        store.image,
-                                        fit: BoxFit.cover,
-                                        errorBuilder:
-                                            (_, __, ___) => const Icon(
-                                              Icons.restaurant_rounded,
-                                              color: discoveryInk,
-                                            ),
-                                      ),
-                            ),
+                    EnhancedRestaurantCard(
+                      key: ValueKey(store.id),
+                      store: store,
+                      isFeed: true,
+                      feedImageAspectRatio: 2.4,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => StoreDetailScreen(
+                            store: store,
+                            initialClassification: _selectedMenuClassification,
                           ),
-                          title: Text(
-                            store.name,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: discoveryInk,
-                            ),
-                          ),
-                          subtitle: Text(
-                            store.ratingLabel,
-                            style: const TextStyle(color: discoveryInk),
-                          ),
-                          trailing: const Icon(
-                            Icons.chevron_left,
-                            color: discoveryInk,
-                          ),
-                          onTap:
-                              () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder:
-                                      (_) => StoreDetailScreen(
-                                        store: store,
-                                        initialClassification:
-                                            _selectedMenuClassification,
-                                      ),
-                                ),
-                              ),
                         ),
                       ),
                     ),
@@ -3447,6 +3417,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           store: store,
                           isCompact: false,
                           isFeed: true,
+                          largeMetrics: !_showHomeResults,
                           feedImageAspectRatio:
                               _showHomeResults ? 1.55 / .75 : 1.55,
                           heroTag: 'store_image_${store.id}',

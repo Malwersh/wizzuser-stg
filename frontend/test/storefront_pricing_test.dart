@@ -163,7 +163,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('1500 د.ع'), findsOneWidget);
+      expect(find.text('١٬٥٠٠ د.ع'), findsOneWidget);
       response.complete(
         http.Response(
           jsonEncode({'success': true, 'preview': result('a')}),

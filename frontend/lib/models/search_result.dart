@@ -51,7 +51,7 @@ class SearchResult {
       type: SearchResultType.store,
       id: store.id,
       title: store.name,
-      subtitle: store.category ?? 'متنوع',
+      subtitle: store.categoryLabelAr ?? 'متنوع',
       imageUrl: store.image,
       store: store,
     );
