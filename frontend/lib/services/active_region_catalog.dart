@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import '../config.dart';
+import '../config/google_places_config.dart';
 
 class ActiveRegion {
   final String id, name;
@@ -24,9 +24,13 @@ class ActiveRegionCatalog {
   final http.Client? client;
   ActiveRegionCatalog({this.client});
   Future<List<ActiveRegion>> load() async {
-    final uri = Uri.parse(
-      '${ApiConfig.baseUrl}${ApiConfig.regionLookupEndpoint}',
-    ).replace(queryParameters: {'view': 'active-tree'});
+    final endpoint = Uri.parse(GooglePlacesConfig.regionResolverUrl);
+    if (!['http', 'https'].contains(endpoint.scheme) || endpoint.host.isEmpty) {
+      throw StateError('Missing delivery region endpoint');
+    }
+    final uri = endpoint.replace(
+      queryParameters: {...endpoint.queryParameters, 'view': 'active-tree'},
+    );
     final response = await (client?.get ?? http.get)(uri).timeout(
       const Duration(seconds: 15),
     );

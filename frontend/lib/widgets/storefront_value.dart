@@ -1,3 +1,4 @@
+import '../utils/currency_format.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_state_provider.dart';
 import 'dart:async';
@@ -9,9 +10,11 @@ enum StorefrontField { fee, preparation, arrival, distance }
 class StorefrontValue extends StatefulWidget {
   final String branchId;
   final bool compact;
+  final bool fitSingleLine;
   final StorefrontField field;
   final List<dynamic>? items;
   final TextStyle? style;
+  final TextAlign? textAlign;
   final bool hasGoodsDiscount;
   final int? initialPreparationMinutes;
   final StorefrontPricing? pricing;
@@ -20,9 +23,11 @@ class StorefrontValue extends StatefulWidget {
     super.key,
     required this.branchId,
     this.compact = false,
+    this.fitSingleLine = false,
     required this.field,
     this.items,
     this.style,
+    this.textAlign,
     this.hasGoodsDiscount = false,
     this.initialPreparationMinutes,
     this.pricing,
@@ -133,10 +138,7 @@ class _StorefrontValueState extends State<StorefrontValue> {
         ) ??
         retained?.fee;
     if (widget.field == StorefrontField.fee && fee != null)
-      text =
-          fee == 0
-              ? 'توصيل مجاني'
-              : '${fee.toStringAsFixed(fee == fee.roundToDouble() ? 0 : 3)} د.ع';
+      text = fee == 0 ? 'توصيل مجاني' : formatIqd(fee, arabic: true);
     if (error != null &&
         p == null &&
         !(display != null && widget.field != StorefrontField.fee) &&
@@ -197,11 +199,33 @@ class _StorefrontValueState extends State<StorefrontValue> {
         ),
       );
     }
-    return Text(
-      text,
+    if (widget.compact && widget.field == StorefrontField.preparation) {
+      text = text.startsWith('نحو ') ? text.substring(4) : text;
+    }
+    String? fullArrivalLabel;
+    if (widget.field == StorefrontField.arrival) {
+      final range = RegExp(r'^([0-9]+)–([0-9]+) دقيقة$').firstMatch(text);
+      fullArrivalLabel = arabicNumericLabel(text.replaceAll('–', ' إلى '));
+      text =
+          widget.compact && range != null
+              ? '\u2066${range[1]}-${range[2]}\u2069 د'
+              : fullArrivalLabel;
+    }
+    final value = Text(
+      arabicNumericLabel(text),
+      semanticsLabel: fullArrivalLabel,
+      textAlign:
+          widget.textAlign ??
+          (widget.compact ? TextAlign.start : TextAlign.center),
       style: widget.style,
-      maxLines: widget.compact ? 1 : 2,
+      maxLines: widget.compact || widget.fitSingleLine ? 1 : 2,
       overflow: TextOverflow.ellipsis,
+    );
+    if (!widget.fitSingleLine) return value;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerStart,
+      child: value,
     );
   }
 }
@@ -232,10 +256,10 @@ class StorefrontMinimum extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                minimum == null ? 'غير محدد' : '$minimum د.ع',
+                minimum == null ? 'غير محدد' : formatIqd(minimum, arabic: true),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  fontSize: 16,
+                  fontSize: 18,
                   fontWeight: FontWeight.w700,
                   color: Color(0xFF00296B),
                 ),
@@ -278,7 +302,7 @@ class StorefrontMinimum extends StatelessWidget {
             ),
             Flexible(
               child: Text(
-                minimum == null ? 'غير محدد' : '$minimum د.ع',
+                minimum == null ? 'غير محدد' : formatIqd(minimum, arabic: true),
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,

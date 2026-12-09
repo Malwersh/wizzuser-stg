@@ -78,7 +78,7 @@ function publicBusiness(business) {
     ...select(business, [
       'businessId', 'business_id', 'businessName', 'business_name', 'name',
       'businessPhotoUrl', 'business_photo_url', 'logoUrl', 'imageUrl',
-      'businessType', 'business_type', 'businessTypeId', 'category',
+      'businessType', 'business_type', 'businessTypeId', 'businessTypeLabelAr', 'category',
       'publishedCuisineIds', 'regionId', 'latitude', 'longitude', 'isActive', 'is_active',
       'distance', 'acceptingOrders', 'status', 'currentStatus', 'isAvailableNow',
       'isNeighborRegion', 'roadDistanceMeters', 'deliveryTime',

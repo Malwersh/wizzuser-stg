@@ -4,8 +4,67 @@ import 'package:foodapp_user/models/business_model.dart';
 import 'package:foodapp_user/models/home_layout.dart';
 import 'package:foodapp_user/models/home_navigation.dart';
 import 'package:foodapp_user/widgets/discovery/home_discovery_header.dart';
+import 'package:foodapp_user/widgets/discovery/home_topic_strip.dart';
 
 void main() {
+  testWidgets(
+    'topics keep their order across two independently scrollable rows',
+    (tester) async {
+      final navigation = HomeNavigation.fromJson({
+        'enabled': true,
+        'items': [
+          for (var i = 0; i < 5; i++)
+            {
+              'id': 'activity-$i',
+              'label': 'نشاط $i',
+              'kind': 'activity',
+              'value': 'restaurant',
+            },
+          for (var i = 0; i < 20; i++)
+            {
+              'id': 'topic-$i',
+              'label': 'صنف $i',
+              'kind': 'cuisine',
+              'value': 'pizza',
+              'icon': 'pizza',
+            },
+        ],
+      });
+      final items = navigation.topicsFor(null);
+      expect(items.length, 20);
+      String? selected;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HomeTopicStrip(
+              categories:
+                  items
+                      .map(
+                        (row) => HomeTypeCategory(row.id, row.label, row.asset),
+                      )
+                      .toList(),
+              selected: 'topic-10',
+              onChanged: (id) => selected = id,
+            ),
+          ),
+        ),
+      );
+      final first = find.byKey(const PageStorageKey('home-topics-row-0'));
+      final second = find.byKey(const PageStorageKey('home-topics-row-1'));
+      expect(
+        find.descendant(of: first, matching: find.text('صنف 0')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: second, matching: find.text('صنف 10')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('صنف 10'));
+      expect(selected, 'topic-10');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test(
     'legacy activity aliases match canonical selectors without overriding explicit IDs',
     () {

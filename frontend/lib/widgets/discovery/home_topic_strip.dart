@@ -13,16 +13,36 @@ class HomeTopicStrip extends StatelessWidget {
     required this.selected,
     required this.onChanged,
   });
+  static const _topicsPerRow = 10;
+
   @override
-  Widget build(BuildContext context) => SizedBox(
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      _buildRow(context, categories.take(_topicsPerRow).toList(), 0),
+      if (categories.length > _topicsPerRow)
+        _buildRow(
+          context,
+          categories.skip(_topicsPerRow).take(_topicsPerRow).toList(),
+          1,
+        ),
+    ],
+  );
+
+  Widget _buildRow(
+    BuildContext context,
+    List<HomeTypeCategory> row,
+    int index,
+  ) => SizedBox(
     height: 90 + (MediaQuery.textScalerOf(context).scale(11) - 11).clamp(0, 22),
     child: ListView.separated(
+      key: PageStorageKey('home-topics-row-$index'),
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      itemCount: categories.length,
+      itemCount: row.length,
       separatorBuilder: (_, __) => const SizedBox(width: 14),
       itemBuilder: (context, i) {
-        final c = categories[i], active = c.id == selected;
+        final c = row[i], active = c.id == selected;
         Widget fallback() =>
             c.id == 'all'
                 ? const Icon(

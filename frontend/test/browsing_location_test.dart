@@ -36,15 +36,16 @@ void main() {
   test('restaurant discovery sends the point selected for browsing', () async {
     final pages = <String?>[];
     final response = await http.runWithClient(
-      () => RestaurantFetchingService.instance.fetchRestaurantsForBrowsingLocation(
-        location: const BrowsingLocation(
-          regionId: 'r',
-          regionName: 'مركز المناذرة',
-          source: 'region',
-          latitude: 31.5,
-          longitude: 44.5,
-        ),
-      ),
+      () => RestaurantFetchingService.instance
+          .fetchRestaurantsForBrowsingLocation(
+            location: const BrowsingLocation(
+              regionId: 'r',
+              regionName: 'مركز المناذرة',
+              source: 'region',
+              latitude: 31.5,
+              longitude: 44.5,
+            ),
+          ),
       () => MockClient((request) async {
         final query = request.url.queryParameters;
         expect(query['latitude'], '31.5');
@@ -52,13 +53,25 @@ void main() {
         expect(query['region_id'], 'r');
         pages.add(query['page']);
         final page = int.parse(query['page']!);
-        return http.Response(jsonEncode({
-          'success': true,
-          'data': {
-            'businesses': page == 0 ? [] : [{'businessId': 'covered'}],
-            'pagination': {'page': page, 'candidateTotal': 9, 'hasMore': page == 0},
-          },
-        }), 200);
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'businesses':
+                  page == 0
+                      ? []
+                      : [
+                        {'businessId': 'covered'},
+                      ],
+              'pagination': {
+                'page': page,
+                'candidateTotal': 9,
+                'hasMore': page == 0,
+              },
+            },
+          }),
+          200,
+        );
       }),
     );
     expect(pages, ['0', '1']);
@@ -147,81 +160,92 @@ void main() {
       }
     },
   );
-  testWidgets(
-    'choosing a tree leaf confirms a point before returning without saving an address',
-    (tester) async {
-      final s = BrowsingLocationService(
-        owner: () => 'guest',
-        catalog: catalog(),
-      );
-      bool? chosen;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder:
-                (context) => Scaffold(
-                  body: TextButton(
-                    onPressed: () async {
-                      chosen = await Navigator.push<bool>(
-                        context,
-                        MaterialPageRoute(
-                          builder:
-                              (_) => AddressGateScreen(
-                                isGuest: true,
-                                showBackButton: true,
-                                regionCatalog: catalog(),
-                                browsingService: s,
-                                pickPoint: (context, point, name, id) async {
-                                  expect(id, 'r');
-                                  expect(s.selection, isNull);
-                                  return {
-                                    'position': const LatLng(31.5, 44.5),
-                                    'region': RegionResolveResult(
-                                      success: true,
-                                      region: RegionInfo(
-                                        id: 'r',
-                                        name: 'Area',
-                                        nameAr: 'مركز المناذرة',
-                                        level: 3,
-                                      ),
-                                      effective: EffectiveState(
-                                        isActive: true,
-                                        service: ServiceInfo(
-                                          delivery: DeliveryServiceInfo(
-                                            available: true,
+  for (final directMap in [false, true]) {
+    testWidgets(
+      directMap
+          ? 'direct map selection resolves the point without a preselected region'
+          : 'choosing a tree leaf confirms a point before returning without saving an address',
+      (tester) async {
+        final s = BrowsingLocationService(
+          owner: () => 'guest',
+          catalog: catalog(),
+        );
+        bool? chosen;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder:
+                  (context) => Scaffold(
+                    body: TextButton(
+                      onPressed: () async {
+                        chosen = await Navigator.push<bool>(
+                          context,
+                          MaterialPageRoute(
+                            builder:
+                                (_) => AddressGateScreen(
+                                  isGuest: true,
+                                  showBackButton: true,
+                                  regionCatalog: catalog(),
+                                  browsingService: s,
+                                  pickPoint: (context, point, name, id) async {
+                                    expect(id, directMap ? isNull : 'r');
+                                    if (directMap) expect(point, isNull);
+                                    expect(s.selection, isNull);
+                                    return {
+                                      'position': const LatLng(31.5, 44.5),
+                                      'region': RegionResolveResult(
+                                        success: true,
+                                        region: RegionInfo(
+                                          id: 'r',
+                                          name: 'Area',
+                                          nameAr: 'مركز المناذرة',
+                                          level: 3,
+                                        ),
+                                        effective: EffectiveState(
+                                          isActive: true,
+                                          service: ServiceInfo(
+                                            delivery: DeliveryServiceInfo(
+                                              available: true,
+                                            ),
                                           ),
                                         ),
+                                        resolvedAt: DateTime.now(),
                                       ),
-                                      resolvedAt: DateTime.now(),
-                                    ),
-                                  };
-                                },
-                              ),
-                        ),
-                      );
-                    },
-                    child: const Text('ابدأ'),
+                                    };
+                                  },
+                                ),
+                          ),
+                        );
+                      },
+                      child: const Text('ابدأ'),
+                    ),
                   ),
-                ),
+            ),
           ),
-        ),
-      );
-      await tester.tap(find.text('ابدأ'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('النجف'));
-      await tester.tap(find.text('النجف'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('المناذرة'));
-      await tester.tap(find.text('المناذرة'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('مركز المناذرة'));
-      await tester.tap(find.text('مركز المناذرة'));
-      await tester.pumpAndSettle();
-      expect(chosen, true);
-      expect(s.selection!.source, 'region');
-      expect(s.selection!.latitude, 31.5);
-      expect(find.byType(LocationPickerScreen), findsNothing);
-      s.dispose();
-    },
-  );
+        );
+        await tester.tap(find.text('ابدأ'));
+        await tester.pumpAndSettle();
+        if (directMap) {
+          await tester.tap(find.text('اختيار موقعي على الخريطة'));
+          await tester.pumpAndSettle();
+        } else {
+          await tester.ensureVisible(find.text('النجف'));
+          await tester.tap(find.text('النجف'));
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.text('المناذرة'));
+          await tester.tap(find.text('المناذرة'));
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.text('مركز المناذرة'));
+          await tester.tap(find.text('مركز المناذرة'));
+          await tester.pumpAndSettle();
+        }
+        expect(chosen, true);
+        expect(s.selection!.source, 'region');
+        expect(s.selection!.latitude, 31.5);
+        expect(s.selection!.regionName, 'مركز المناذرة');
+        expect(find.byType(LocationPickerScreen), findsNothing);
+        s.dispose();
+      },
+    );
+  }
 }

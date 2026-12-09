@@ -880,7 +880,7 @@ class _DishDetailScreenState extends State<DishDetailScreen>
                     )
                   else
                     Text(
-                      formatIqd(_productPrice),
+                      formatIqd(_productPrice, arabic: true),
                       style: const TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w600,

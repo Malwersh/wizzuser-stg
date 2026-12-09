@@ -68,7 +68,7 @@ void main() {
           expect(find.text('وقت التحضير'), findsOneWidget);
 
           expect(find.text('الحد الأدنى للأصناف'), findsOneWidget);
-          expect(find.text('7000 د.ع'), findsOneWidget);
+          expect(find.text('٧٬٠٠٠ د.ع'), findsOneWidget);
           expect(t.takeException(), isNull);
         }
         await t.pumpWidget(const SizedBox());

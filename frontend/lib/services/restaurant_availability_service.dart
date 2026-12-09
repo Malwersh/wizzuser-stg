@@ -6,6 +6,7 @@ import 'business_status_cache.dart';
 import 'working_hours_service.dart';
 import '../config/api_config.dart';
 import '../models/working_hours_model.dart';
+import '../models/store.dart';
 
 /// خدمة فحص توفر المطاعم بناءً على ساعات العمل وحالة قبول الطلبات
 /// بدلاً من الاعتماد على WebSocket
@@ -466,6 +467,35 @@ class WorkingHours {
 }
 
 /// فئة تمثل حالة توفر المطعم
+enum RestaurantDisplayStatus {
+  open('مفتوح'),
+  busy('مشغول'),
+  closed('مغلق'),
+  unavailable('غير متاح');
+
+  const RestaurantDisplayStatus(this.label);
+  final String label;
+
+  static RestaurantDisplayStatus resolve(
+    Store store,
+    RestaurantAvailabilityStatus? availability,
+  ) {
+    if (availability?.statusCheckFailed == true) availability = null;
+    if (!store.isOnline || availability?.isWithinWorkingHours == false) {
+      return closed;
+    }
+    if (store.isBusy ||
+        !store.acceptingOrders ||
+        availability?.acceptingOrders == false ||
+        availability?.reasonUnavailable == 'مشغول') {
+      return busy;
+    }
+    return store.isOpen && availability?.isAvailable != false
+        ? open
+        : unavailable;
+  }
+}
+
 class RestaurantAvailabilityStatus {
   final String businessId;
   final bool isAvailable;

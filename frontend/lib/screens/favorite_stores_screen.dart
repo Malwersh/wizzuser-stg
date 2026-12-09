@@ -89,12 +89,7 @@ class FavoriteStoresScreen extends StatelessWidget {
                   separatorBuilder: (_, _) => const SizedBox(height: 12),
                   itemBuilder: (context, index) {
                     final store = favoriteRestaurants[index];
-                    final category = switch (store.category?.toLowerCase()) {
-                      'restaurant' => 'مطعم',
-                      'store' || 'grocery' || 'market' => 'متجر',
-                      'cafe' || 'coffee' => 'مقهى',
-                      _ => store.category ?? 'مطعم',
-                    };
+                    final category = store.categoryLabelAr ?? 'متجر';
                     return Material(
                       color: Colors.white,
                       shape: RoundedRectangleBorder(
