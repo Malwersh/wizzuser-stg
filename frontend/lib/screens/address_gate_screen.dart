@@ -27,6 +27,7 @@ class AddressGateScreen extends StatefulWidget {
   final bool isGuest;
   final bool showBackButton;
   final ActiveRegionCatalog? regionCatalog;
+  final RegionResolverService? regionResolver;
   final BrowsingLocationService? browsingService;
   final Future<Map<String, dynamic>?> Function(
     BuildContext,
@@ -41,6 +42,7 @@ class AddressGateScreen extends StatefulWidget {
     required this.isGuest,
     this.showBackButton = false,
     this.regionCatalog,
+    this.regionResolver,
     this.browsingService,
     this.pickPoint,
   }) : super(key: key);
@@ -947,41 +949,84 @@ class _AddressGateScreenState extends State<AddressGateScreen> {
     );
   }
 
+  bool _locatingRegionStart = false;
+
   Future<void> _selectRegion(ActiveRegion region) async {
-    if (_savingSelection) return;
-    LatLng? initial;
-    final hint = DeviceLocationHint.instance.recent;
-    if (hint != null) {
+    if (_savingSelection || _choosingPoint || _locatingRegionStart) return;
+    _locatingRegionStart = true;
+    final resolver = widget.regionResolver ?? RegionResolverService();
+    final selection =
+        (widget.browsingService ?? BrowsingLocationService.instance).selection;
+    final device = DeviceLocationHint.instance.recent;
+    final preferredPoints = <LatLng>[
+      if (device != null) device,
+      if (selection?.regionId == region.id && selection?.hasPoint == true)
+        LatLng(selection!.latitude!, selection.longitude!),
+      for (final address in _savedAddresses)
+        if (address.regionId == region.id)
+          LatLng(address.latitude, address.longitude),
+    ];
+
+    Future<LatLng?> verified(LatLng point) async {
       try {
-        final r = await RegionResolverService().resolvePoint(
-          lat: hint.latitude,
-          lng: hint.longitude,
+        final match = await resolver.resolvePoint(
+          lat: point.latitude,
+          lng: point.longitude,
+          preferredRegionId: region.id,
           throwOnFailure: true,
         );
-        if (r?.region.id == region.id) initial = hint;
-      } catch (_) {}
+        if (match?.region.id == region.id &&
+            match?.effective.isDeliveryAvailable == true) {
+          return point;
+        }
+      } catch (_) {
+        // A failed lookup cannot establish a valid starting point.
+      }
+      return null;
     }
-    final selected =
-        (widget.browsingService ?? BrowsingLocationService.instance).selection;
-    if (initial == null &&
-        selected?.regionId == region.id &&
-        selected?.hasPoint == true)
-      initial = LatLng(selected!.latitude!, selected.longitude!);
-    if (initial == null) {
-      for (final address in _savedAddresses) {
-        if (address.regionId == region.id) {
-          initial = LatLng(address.latitude, address.longitude);
-          break;
+
+    LatLng? initial;
+    try {
+      for (final point in preferredPoints.toSet()) {
+        if (!mounted) return;
+        initial = await verified(point);
+        if (initial != null) break;
+      }
+      final bounds = region.bounds;
+      final south = bounds?['south'], north = bounds?['north'];
+      final west = bounds?['west'], east = bounds?['east'];
+      if (mounted && initial == null &&
+          south is num && north is num && west is num && east is num) {
+        LatLng candidate(double y, double x) => LatLng(
+              south + (north - south) * y,
+              west + (east - west) * x,
+            );
+        initial = await verified(candidate(.5, .5));
+        if (mounted && initial == null) {
+          final alternatives = await Future.wait([
+            for (final y in [.25, .5, .75])
+              for (final x in [.25, .5, .75])
+                if (x != .5 || y != .5) verified(candidate(y, x)),
+          ]);
+          for (final point in alternatives) {
+            if (point != null) {
+              initial = point;
+              break;
+            }
+          }
         }
       }
+    } finally {
+      _locatingRegionStart = false;
     }
     if (!mounted) return;
-    await _choosePoint(
-      null,
-      source: 'region',
-      region: region,
-      initial: initial,
-    );
+    if (initial == null) {
+      _showErrorSnackBar(
+        'تعذّر إيجاد نقطة بداية داخل المنطقة. أعد المحاولة أو اختر موقعك على الخريطة.',
+      );
+      return;
+    }
+    await _choosePoint(null, source: 'region', region: region, initial: initial);
   }
 
   Future<void> _choosePoint(
