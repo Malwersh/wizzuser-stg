@@ -1,3 +1,22 @@
+const {canShowDriverPhoto, createDriverPhotoSigner} = require('../shared/driver-order-photo');
+const signPhoto = createDriverPhotoSigner(process.env.DRIVER_DOCUMENTS_BUCKET);
+let photoIdentityVerifier;
+async function ownsPhotoAccess(event, order) {
+    const auth = event.headers?.Authorization ?? event.headers?.authorization;
+    if (typeof auth !== 'string' || !auth.startsWith('Bearer ') || auth.length > 8192 ||
+        !process.env.USER_POOL_ID || !process.env.USER_POOL_CLIENT_ID) return false;
+    try {
+        photoIdentityVerifier ??= require('aws-jwt-verify').CognitoJwtVerifier.create({
+            userPoolId: process.env.USER_POOL_ID, clientId: process.env.USER_POOL_CLIENT_ID,
+            tokenUse: 'access',
+        });
+        const claims = await photoIdentityVerifier.verify(auth.slice(7));
+        return typeof claims.sub === 'string' && (order.userSub ?? order.userId) === claims.sub;
+    } catch {
+        return false;
+    }
+}
+
 const {customerOrderView} = require('../shared/customer-order-view');
 const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, GetCommand } = require('@aws-sdk/lib-dynamodb');
@@ -15,7 +34,7 @@ const DRIVERS_TABLE = process.env.DRIVERS_TABLE || 'WhizzDrivers_dev';
 /**
  * Get driver information from WhizzDrivers_dev table
  */
-async function getDriverInfo(driverId) {
+async function getDriverInfo(driverId, showPhoto, showPhone) {
     if (!driverId) return null;
     
     try {
@@ -37,6 +56,10 @@ async function getDriverInfo(driverId) {
             });
             
             return {
+                driverPhotoUrl: showPhoto ? await signPhoto(driverId, result.Item) : undefined,
+                ...(showPhone && !result.Item.deletionRequestId && !result.Item.deletedAt && result.Item.isDeleted !== true
+                    ? {driverPhone: [result.Item.phoneNumber, result.Item.phone].find(value => typeof value === 'string' && value.trim())}
+                    : {}),
                 driverName: result.Item.name,
                 driver_name: result.Item.name,
                 vehicleType: result.Item.vehicleType,
@@ -64,6 +87,7 @@ exports.handler = async (event) => {
     
     const headers = {
         'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Headers': 'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token',
         'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS'
@@ -121,10 +145,14 @@ exports.handler = async (event) => {
         console.log('Order retrieved successfully:', orderId);
 
         // Enrich order with driver information if driverId exists
-        const order = result.Item;
-        if (order.driverId) {
+        const {driverPhotoUrl: storedPhoto, ...order} = result.Item;
+        const driverId = order.driverId || order.assignedDriverId;
+        if (driverId) {
             console.log('🚗 Order has driverId, fetching driver details...');
-            const driverInfo = await getDriverInfo(order.driverId);
+            const canShowContact = canShowDriverPhoto({...order, driverId}) && order.isGuestOrder !== true &&
+                await ownsPhotoAccess(event, order);
+            const driverInfo = await getDriverInfo(driverId, canShowContact, canShowContact);
+            if (driverInfo && !driverInfo.driverPhone) delete driverInfo.driverPhone;
             
             if (driverInfo) {
                 // Add driver info to order with multiple field name formats

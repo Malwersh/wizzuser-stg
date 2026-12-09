@@ -90,15 +90,19 @@ function createNeighboringRestaurants({ db, sdk, tables, regionApi, preview }) {
 }
 
 function buildNeighboringRestaurants({ db, sdk, regionApi, sourceIp, env = process.env }) {
- const target = env.NEIGHBOR_PREVIEW_FUNCTION;
+ const production = env.ENVIRONMENT === 'production';
+ const target = env.NEIGHBOR_PREVIEW_FUNCTION ??
+  (production ? 'wizz-production-customer-delivery-quotes' : undefined);
+ const policy = env.NEIGHBOR_PRICING_TABLE ?? (production ? 'wizz-production-PlatformStaff' : undefined);
+ const neighbors = env.REGION_NEIGHBORS_TABLE ?? (production ? 'wizz-production-RegionNeighbors' : undefined);
  if (!target) return null;
- if (!env.NEIGHBOR_PRICING_TABLE || typeof sourceIp !== 'string' || !isIP(sourceIp)) {
+ if (!policy || typeof sourceIp !== 'string' || !isIP(sourceIp)) {
   throw Object.assign(Error('DELIVERY_CHECK_UNAVAILABLE'), { status: 503, code: 'DELIVERY_CHECK_UNAVAILABLE' });
  }
  const { LambdaClient, InvokeCommand } = require('@aws-sdk/client-lambda');
  const lambda = new LambdaClient({ maxAttempts: 1 });
  return createNeighboringRestaurants({
-  db, sdk, regionApi, tables: { policy: env.NEIGHBOR_PRICING_TABLE, neighbors: env.REGION_NEIGHBORS_TABLE },
+  db, sdk, regionApi, tables: { policy, neighbors },
   preview: async selections => {
    const result = await lambda.send(new InvokeCommand({
     FunctionName: target, Payload: Buffer.from(JSON.stringify({ neighboringBranchPreviews: selections, sourceIp })),

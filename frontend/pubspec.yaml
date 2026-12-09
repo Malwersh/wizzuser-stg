@@ -122,12 +122,20 @@ flutter:
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
   fonts:
+    - family: CustomerNumerals
+      fonts:
+        - asset: assets/fonts/CustomerNumerals-400.ttf
+        - asset: assets/fonts/CustomerNumerals-600.ttf
+          weight: 600
+        - asset: assets/fonts/CustomerNumerals-700.ttf
+          weight: 700
     - family: ArshilaOffer
       fonts:
         - asset: assets/fonts/ArshilaDemo-ExtraBold.ttf
           weight: 800
   assets:
     - assets/
+    - assets/fonts/OFL-Cairo.txt
     - assets/images/
     - assets/images/wizz-wordmark-blue.png
     - assets/icons/

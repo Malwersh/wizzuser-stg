@@ -90,6 +90,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('استكشف حولك · 2'), findsOneWidget);
       expect(find.text('تقييم موثق'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'ألأختبار  مَطْعَم');
+      await tester.pumpAndSettle();
+      expect(find.text('استكشف حولك · 1'), findsOneWidget);
+      expect(find.text('مطعم الاختبار'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('الفلاتر'));
       await tester.pumpAndSettle();
       expect(find.text('تقييم موثق'), findsOneWidget);

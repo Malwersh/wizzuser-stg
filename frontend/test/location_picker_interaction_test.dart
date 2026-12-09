@@ -129,6 +129,41 @@ class Fixture {
 }
 
 void main() {
+  testWidgets('direct map starts at the device point on its first frame', (tester) async {
+    const point = LatLng(31.91, 44.43);
+    GoogleMap? map;
+    await tester.pumpWidget(MaterialApp(home: LocationPickerScreen(
+      requirePinSelection: true,
+      readInitialLocation: () async => point,
+      placesService: TestPlaces(),
+      mapBuilder: (value) {
+        map = value;
+        return const SizedBox.expand();
+      },
+    )));
+    await tester.pump();
+    expect(map?.initialCameraPosition.target, point);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('device-first map overrides a previously saved point', (tester) async {
+    const point = LatLng(31.91, 44.43);
+    GoogleMap? map;
+    await tester.pumpWidget(MaterialApp(home: LocationPickerScreen(
+      initialPosition: const LatLng(31.95, 44.49),
+      preferDeviceLocation: true,
+      readInitialLocation: () async => point,
+      placesService: TestPlaces(),
+      mapBuilder: (value) {
+        map = value;
+        return const SizedBox.expand();
+      },
+    )));
+    await tester.pump();
+    expect(map?.initialCameraPosition.target, point);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('region view without a confirmed point starts wide and cannot confirm its geometric center',(tester)async{
     late GoogleMap map;
     await tester.pumpWidget(MaterialApp(home:LocationPickerScreen(initialViewport:LatLngBounds(southwest:const LatLng(31.8,44.3),northeast:const LatLng(31.96,44.56)),requiredRegionId:'selected',requirePinSelection:true,placesService:TestPlaces(),mapBuilder:(value){map=value;return const ColoredBox(color:Colors.white);} )));

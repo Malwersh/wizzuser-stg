@@ -17,7 +17,8 @@ const items = [
   {'id': 'c', 'labelAr': 'العراق', 'level': 0, 'parentId': null},
   {'id': 'g', 'labelAr': 'النجف', 'level': 1, 'parentId': 'c'},
   {'id': 'd', 'labelAr': 'المناذرة', 'level': 2, 'parentId': 'g'},
-  {'id': 'r', 'labelAr': 'مركز المناذرة', 'level': 3, 'parentId': 'd'},
+  {'id': 'r', 'labelAr': 'مركز المناذرة', 'level': 3, 'parentId': 'd',
+   'bounds': {'south': 31.0, 'north': 32.0, 'west': 44.0, 'east': 45.0}},
 ];
 ActiveRegionCatalog catalog([bool open = true]) => ActiveRegionCatalog(
   client: MockClient(
@@ -31,6 +32,28 @@ ActiveRegionCatalog catalog([bool open = true]) => ActiveRegionCatalog(
     ),
   ),
 );
+class _RegionStartResolver extends RegionResolverService {
+  @override
+  Future<RegionResolveResult?> resolvePoint({
+    required double lat,
+    required double lng,
+    String? preferredRegionId,
+    bool throwOnFailure = false,
+  }) async {
+    expect(preferredRegionId, 'r');
+    if (lat != 31.25 || lng != 44.25) return null;
+    return RegionResolveResult(
+      success: true,
+      region: RegionInfo(id: 'r', name: 'Area', nameAr: 'مركز المناذرة', level: 3),
+      effective: EffectiveState(
+        isActive: true,
+        service: ServiceInfo(delivery: DeliveryServiceInfo(available: true)),
+      ),
+      resolvedAt: DateTime.now(),
+    );
+  }
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   test('restaurant discovery sends the point selected for browsing', () async {
@@ -187,9 +210,10 @@ void main() {
                                   showBackButton: true,
                                   regionCatalog: catalog(),
                                   browsingService: s,
+                                  regionResolver: _RegionStartResolver(),
                                   pickPoint: (context, point, name, id) async {
                                     expect(id, directMap ? isNull : 'r');
-                                    if (directMap) expect(point, isNull);
+                                    expect(point, directMap ? isNull : const LatLng(31.25, 44.25));
                                     expect(s.selection, isNull);
                                     return {
                                       'position': const LatLng(31.5, 44.5),

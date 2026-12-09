@@ -1,3 +1,4 @@
+import '../utils/currency_format.dart';
 import 'customer_support_chat_screen.dart';
 import '../services/customer_support_chat.dart';
 import 'dart:ui' show FontFeature;
@@ -9,7 +10,6 @@ import 'customer_order_complaint_screen.dart';
 import 'order_rating_screen.dart';
 import 'customer_cash_review_screen.dart';
 import '../services/customer_cash_review_service.dart';
-import 'package:intl/intl.dart' show NumberFormat;
 import '../services/live_activity_service.dart';
 // lib/screens/order_tracking_screen.dart
 
@@ -46,7 +46,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
   bool _openingSupport = false;
 
   String _money(num value) =>
-      '${NumberFormat('#,##0.###', 'en').format(value)} د.ع';
+      formatIqd(value, arabic: true);
 
   OrderModel? _order;
   bool _isLoading = true;
@@ -463,9 +463,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
         scheme: 'tel',
         path: IraqiPhone.display(phoneNumber),
       );
-      if (await canLaunchUrl(phoneUri)) {
-        await launchUrl(phoneUri);
-      } else {
+      if (!await launchUrl(phoneUri, mode: LaunchMode.externalApplication)) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -662,6 +660,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
 
   Widget _buildCompactDriver() {
     final o = _order!;
+    final phone = o.driverPhone?.trim();
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -710,11 +709,16 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
               ],
             ),
           ),
-          if (o.driverPhone?.trim().isNotEmpty == true)
-            IconButton(
-              tooltip: 'الاتصال بالسائق',
-              onPressed: () => _makePhoneCall(o.driverPhone!),
-              icon: const Icon(Icons.call_outlined, color: Color(0xFF00296B)),
+          if (phone != null && phone.isNotEmpty)
+            Flexible(
+              child: TextButton.icon(
+                onPressed: () => _makePhoneCall(phone),
+                icon: const Icon(Icons.call_outlined),
+                label: Text(
+                  IraqiPhone.display(phone),
+                  textDirection: TextDirection.ltr,
+                ),
+              ),
             ),
         ],
       ),
@@ -736,7 +740,8 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
     ];
 
     final hasDriverInfo = _order!.driverName != null ||
-        _order!.vehicleType != null || _order!.driverPhotoUrl != null;
+        _order!.vehicleType != null || _order!.driverPhotoUrl != null ||
+        _order!.driverPhone?.trim().isNotEmpty == true;
     final shouldShow = driverStatuses.contains(_order!.status) && hasDriverInfo;
 
     debugPrint('🚗 _shouldShowDriverInfo check:');
@@ -1176,7 +1181,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  '${_order!.items.length} عنصر',
+                  '${formatArabicNumber(_order!.items.length)} عنصر',
                   style: TextStyle(
                     fontSize: 12,
                     color: Colors.grey[600],
@@ -1269,7 +1274,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
-                                    'الكمية: ${item.quantity}',
+                                    'الكمية: ${formatArabicNumber(item.quantity)}',
                                     style: const TextStyle(
                                       fontSize: 12,
                                       color: AppColors.secondaryDark,
@@ -1297,7 +1302,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                   ),
 
                   // Item customizations if available
-                  if (item.selectedOptions?.isNotEmpty == true) ...[
+                  if (item.displayedOptions.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     Container(
                       padding: const EdgeInsets.all(12),
@@ -1328,41 +1333,18 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                             ],
                           ),
                           const SizedBox(height: 8),
-                          ...item.selectedOptions!.entries.map((entry) {
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 4,
-                                    height: 4,
-                                    decoration: BoxDecoration(
-                                      color: AppColors.secondaryDark,
-                                      borderRadius: BorderRadius.circular(2),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    '${entry.key}: ',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.grey[700],
-                                    ),
-                                  ),
-                                  Expanded(
-                                    child: Text(
-                                      entry.value.join(', '),
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: Colors.grey[600],
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                          for (final option in item.displayedOptions)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Text(
+                                arabicNumericLabel(option),
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.secondaryDark,
+                                ),
                               ),
-                            );
-                          }).toList(),
+                            ),
                         ],
                       ),
                     ),
@@ -1534,7 +1516,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
       ),
       builder: (_) => const TrackingCancellationSheet(),
     );
-    if (!mounted || reason == null) return;
+    if (!mounted || reason == null || _order?.canBeCancelled != true) return;
     await _cancelOrder(reason.isEmpty ? 'Order cancelled by user' : reason);
   }
 

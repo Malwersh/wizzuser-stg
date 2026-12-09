@@ -1,3 +1,4 @@
+import '../utils/currency_format.dart';
 import '../services/basket_preparation.dart';
 import '../widgets/offer_replacement_sheet.dart';
 import '../widgets/delivery_location_notice.dart';
@@ -2849,7 +2850,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ),
               ),
               subtitle: Text(
-                '${_availableDiscounts.length} عروض متاحة • يُطبّق عرض واحد على الطلب',
+                '${formatArabicNumber(_availableDiscounts.length)} عروض متاحة • يُطبّق عرض واحد على الطلب',
               ),
               trailing: const Icon(
                 Icons.chevron_left,
@@ -3046,7 +3047,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      '${appState.cartItems.fold<int>(0, (sum, i) => sum + (i['quantity'] as num).toInt())} قطع · ملخص الفاتورة',
+                      '${formatArabicNumber(appState.cartItems.fold<int>(0, (sum, i) => sum + (i['quantity'] as num).toInt()))} قطع · ملخص الفاتورة',
                       style: const TextStyle(
                         fontSize: 12,
                         color: Color(0xFF69758A),
@@ -3073,7 +3074,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               if (invoice != null)
                 Text(basketMoney(invoiceAmount('deliveryFee')!))
               else if (_effectiveDeliveryBenefitSaving > 0)
-                Text('${deliveryFee.toStringAsFixed(0)} د.ع')
+                Text(basketMoney(deliveryFee))
               else
                 StorefrontValue(
                   branchId: _branchId(appState) ?? '',
@@ -3096,7 +3097,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           if (discount > 0) ...[
             for (final line in _discountLines)
               Text(
-                '${appState.cartItems.where((i) => i['id'] == line['itemId']).map((i) => i['name']).firstOrNull ?? 'منتج'}: توفير ${((line['savingsFils'] as num) / 1000).toStringAsFixed(3)} د.ع',
+                '${appState.cartItems.where((i) => i['id'] == line['itemId']).map((i) => i['name']).firstOrNull ?? 'منتج'}: توفير ${basketMoney((line['savingsFils'] as num) / 1000)}',
                 style: const TextStyle(color: Colors.green),
               ),
             const SizedBox(height: 8),
@@ -3255,7 +3256,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               : shownTotal == null
                               ? 'مراجعة إجمالي الطلب'
                               : 'تأكيد الطلب • $shownTotal')
-                          : 'تأكيد الطلب • ${total.toStringAsFixed(3)} د.ع',
+                          : 'تأكيد الطلب • ${basketMoney(total)}',
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,

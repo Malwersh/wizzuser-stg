@@ -10,6 +10,7 @@ import '../models/home_navigation.dart';
 import '../services/home_slideshow_service.dart';
 import '../models/store.dart';
 import '../services/browsing_location_service.dart';
+import '../services/device_location_hint.dart';
 import '../services/storefront_pricing.dart';
 import 'store_detail_screen.dart';
 
@@ -37,13 +38,22 @@ bool explorationHasPoint(BusinessModel b) =>
     b.latitude!.abs() <= 90 &&
     b.longitude!.abs() <= 180;
 
+String _normalizeExplorationSearch(String value) => value
+    .toLowerCase()
+    .replaceAll(RegExp(r'[ـً-ْٰ]'), '')
+    .replaceAll(RegExp('[أإآٱ]'), 'ا')
+    .replaceAll(RegExp('[ىيی]'), 'ي')
+    .replaceAll(RegExp('[ةه]'), 'ه')
+    .replaceAll(RegExp(r'[\s\p{P}]+', unicode: true), ' ')
+    .trim();
+
 List<BusinessModel> explorationFilter(
   List<BusinessModel> catalog, {
   String query = '',
   bool openOnly = false,
   bool ratedOnly = false,
 }) {
-  final q = query.trim().toLowerCase();
+  final terms = _normalizeExplorationSearch(query).split(' ');
   return catalog
       .where(
         (b) =>
@@ -53,16 +63,17 @@ List<BusinessModel> explorationFilter(
                     b.rating.isFinite &&
                     b.rating >= 4 &&
                     b.rating <= 5)) &&
-            (q.isEmpty ||
-                '${b.businessName} ${b.businessType}'.toLowerCase().contains(
-                  q,
-                )),
+            terms.every(
+              _normalizeExplorationSearch(
+                '${b.businessName} ${b.businessType}',
+              ).contains,
+            ),
       )
       .toList(growable: false);
 }
 
 /// Explore shares the home's region catalog and destination-scoped price cache.
-/// It never requests another GPS fix or starts a product/status polling loop.
+/// The device location sets the map camera independently of the delivery point.
 class MapScreenNew extends StatefulWidget {
   final List<BusinessModel>? businesses;
   final HomeLayout? layout;
@@ -79,6 +90,8 @@ class MapScreenNew extends StatefulWidget {
 
 class _MapScreenNewState extends State<MapScreenNew> {
   final _search = TextEditingController();
+  LatLng? _devicePoint;
+  bool _mapTouched = false;
   final _sheet = DraggableScrollableController();
   final _pricing = StorefrontPricing.instance;
   final _location = BrowsingLocationService.instance;
@@ -526,10 +539,31 @@ class _MapScreenNewState extends State<MapScreenNew> {
   @override
   void initState() {
     super.initState();
+    _devicePoint = DeviceLocationHint.instance.recent;
+    unawaited(_centerOnDevice());
     _pricing.addListener(_priceChanged);
     _location.addListener(_destinationChanged);
     _loadMarkers();
     _schedulePrices();
+  }
+
+  Future<void> _centerOnDevice({bool userRequested = false}) async {
+    final point = await DeviceLocationHint.instance.acquire(
+      requestPermission: true,
+    );
+    if (!mounted) return;
+    if (point == null) {
+      if (userRequested) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذّر تحديد موقع جهازك.')),
+        );
+      }
+      return;
+    }
+    setState(() => _devicePoint = point);
+    if (userRequested || (!_mapTouched && _selected == null)) {
+      await _map?.animateCamera(CameraUpdate.newLatLngZoom(point, 14));
+    }
   }
 
   @override
@@ -559,7 +593,7 @@ class _MapScreenNewState extends State<MapScreenNew> {
     if (mounted) setState(() {});
     _schedulePrices();
     final p = _point;
-    if (p != null) _map?.animateCamera(CameraUpdate.newLatLngZoom(p, 14));
+    if (p != null && _devicePoint == null) _map?.animateCamera(CameraUpdate.newLatLngZoom(p, 14));
   }
 
   void _schedulePrices() {
@@ -649,13 +683,14 @@ class _MapScreenNewState extends State<MapScreenNew> {
             ? results
             : results.where((b) => b.id == _selected).toList();
     final point = _point;
+    final cameraPoint = _devicePoint ?? point;
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Stack(
         children: [
           Positioned.fill(
             child:
-                point == null
+                cameraPoint == null
                     ? const ColoredBox(
                       color: Color(0xFFF1F4F9),
                       child: Center(
@@ -665,41 +700,48 @@ class _MapScreenNewState extends State<MapScreenNew> {
                         ),
                       ),
                     )
-                    : GoogleMap(
-                      initialCameraPosition: CameraPosition(
-                        target: point,
-                        zoom: 14,
-                      ),
-                      onMapCreated: (controller) => _map = controller,
-                      myLocationEnabled: false,
-                      myLocationButtonEnabled: false,
-                      zoomControlsEnabled: false,
-                      padding: EdgeInsets.only(top: 100, bottom: 230),
-                      markers: {
-                        Marker(
-                          markerId: const MarkerId('delivery-point'),
-                          position: point,
-                          icon: BitmapDescriptor.defaultMarkerWithHue(
-                            BitmapDescriptor.hueAzure,
-                          ),
-                          infoWindow: const InfoWindow(title: 'نقطة التوصيل'),
+                    : Listener(
+                      onPointerDown: (_) => _mapTouched = true,
+                      child: GoogleMap(
+                        initialCameraPosition: CameraPosition(
+                          target: cameraPoint,
+                          zoom: 14,
                         ),
-                        for (final b in results.where(explorationHasPoint))
-                          Marker(
-                            markerId: MarkerId(b.id),
-                            position: LatLng(b.latitude!, b.longitude!),
-                            alpha: explorationAvailable(b) ? 1 : .55,
-                            anchor: const Offset(.5, .5),
-                            zIndexInt: b.id == _selected ? 2 : 1,
-                            icon:
-                                _markerIcons[_markerKey(b)] ??
-                                BitmapDescriptor.defaultMarkerWithHue(
-                                  BitmapDescriptor.hueBlue,
-                                ),
-                            infoWindow: InfoWindow(title: b.businessName),
-                            onTap: () => _select(b),
-                          ),
-                      },
+                        onMapCreated: (controller) => _map = controller,
+                        onTap: (_) {
+                          FocusScope.of(context).unfocus();
+                        },
+                        myLocationEnabled: _devicePoint != null,
+                        myLocationButtonEnabled: false,
+                        zoomControlsEnabled: false,
+                        padding: EdgeInsets.only(top: 100, bottom: 230),
+                        markers: {
+                          if (point != null)
+                            Marker(
+                              markerId: const MarkerId('delivery-point'),
+                              position: point,
+                              icon: BitmapDescriptor.defaultMarkerWithHue(
+                                BitmapDescriptor.hueAzure,
+                              ),
+                              infoWindow: const InfoWindow(title: 'نقطة التوصيل'),
+                            ),
+                          for (final b in results.where(explorationHasPoint))
+                            Marker(
+                              markerId: MarkerId(b.id),
+                              position: LatLng(b.latitude!, b.longitude!),
+                              alpha: explorationAvailable(b) ? 1 : .55,
+                              anchor: const Offset(.5, .5),
+                              zIndexInt: b.id == _selected ? 2 : 1,
+                              icon:
+                                  _markerIcons[_markerKey(b)] ??
+                                  BitmapDescriptor.defaultMarkerWithHue(
+                                    BitmapDescriptor.hueBlue,
+                                  ),
+                              infoWindow: InfoWindow(title: b.businessName),
+                              onTap: () => _select(b),
+                            ),
+                        },
+                      ),
                     ),
           ),
           SafeArea(
@@ -732,6 +774,8 @@ class _MapScreenNewState extends State<MapScreenNew> {
                             borderRadius: BorderRadius.circular(22),
                             child: TextField(
                               controller: _search,
+                              textInputAction: TextInputAction.search,
+                              onSubmitted: (_) => FocusScope.of(context).unfocus(),
                               onChanged: (_) {
                                 setState(() => _selected = null);
                                 _schedulePrices();
@@ -801,14 +845,9 @@ class _MapScreenNewState extends State<MapScreenNew> {
               shape: const CircleBorder(),
               elevation: 2,
               child: IconButton(
-                tooltip: 'نقطة التوصيل',
+                tooltip: 'موقعي الحالي',
                 icon: const Icon(Icons.my_location, color: _navy),
-                onPressed:
-                    point == null
-                        ? null
-                        : () => _map?.animateCamera(
-                          CameraUpdate.newLatLngZoom(point, 14),
-                        ),
+                onPressed: () => _centerOnDevice(userRequested: true),
               ),
             ),
           ),

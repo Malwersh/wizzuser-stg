@@ -296,7 +296,7 @@ class AppStateProvider extends ChangeNotifier {
         basePrice:
             (item['base_price'] as num?)?.toDouble() ??
             (item['price'] as num).toDouble(),
-        optionGroups: [], // قيمة افتراضية
+        optionGroups: (item['option_groups'] as List<OptionGroup>?) ?? [],
       );
 
       // إنشاء CartItem من البيانات المرسلة
@@ -315,7 +315,7 @@ class AppStateProvider extends ChangeNotifier {
             quantity, // حساب السعر الإجمالي بناءً على السعر الأساسي والكمية
         selectedOptions:
             (item['selected_options'] as Map<String, dynamic>?)?.map(
-              (k, v) => MapEntry(k, Set<String>.from(v as List<dynamic>)),
+              (k, v) => MapEntry(k, List<String>.from(v as List<dynamic>)),
             ) ??
             {},
         specialInstructions: item['special_instructions'] as String?,

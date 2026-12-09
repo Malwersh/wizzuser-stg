@@ -400,23 +400,16 @@ exports.handler = async (event) => {
         const financialOrder = isFinancialOrder(currentOrder);
         const userId = currentOrder.customerId || currentOrder.userId;
 
-        // Check if order can be cancelled based on current status
-        // ✅ UPDATED: Now allows cancellation even after driver accepts
-        // Order Service will handle Hold release automatically
-        const allowedCancellationStatuses = [
-            'pending',      // Order placed, waiting for restaurant
-            'confirmed',    // Restaurant confirmed, waiting for driver
-            'accepted',     // Driver accepted - Hold exists, will be released
-            'canceled_by_customer' // Exact actor/reason replay is checked by the Order Service.
-        ];
-        
-        if (!financialOrder && !allowedCancellationStatuses.includes(currentOrder.status)) {
+        const replay = !financialOrder && currentOrder.status === 'canceled_by_customer';
+        const beforePreparation = ['pending', 'confirmed'].includes(currentOrder.status) &&
+            ['preparingAt', 'preparationStartedAt', 'inKitchenAt', 'readyAt'].every(key => currentOrder[key] == null);
+        if (!replay && !beforePreparation) {
             return {
-                statusCode: 400,
-                headers: headers,
+                statusCode: 409,
+                headers,
                 body: JSON.stringify({
-                    error: `Cannot cancel order in ${currentOrder.status} status`,
                     success: false,
+                    code: 'CANCELLATION_PREPARATION_REVIEW_REQUIRED',
                     currentStatus: currentOrder.status
                 })
             };
