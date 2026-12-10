@@ -2733,6 +2733,14 @@ Resources:
               KeyType: RANGE
           Projection:
             ProjectionType: ALL
+        - IndexName: businessId-userId-index
+          KeySchema:
+            - AttributeName: businessId
+              KeyType: HASH
+            - AttributeName: userId
+              KeyType: RANGE
+          Projection:
+            ProjectionType: KEYS_ONLY
       Tags:
         - Key: Environment
           Value: !Ref Environment
@@ -4173,7 +4181,12 @@ Resources:
         Variables:
           WIZZORDERS_TABLE: "WizzOrders"
           DRIVERS_TABLE: !Sub "WhizzDrivers_${Environment}"
+          DRIVER_DOCUMENTS_BUCKET: !Sub "whizzdrivers-documents-${Environment}-${AWS::AccountId}"
       Policies:
+        - Statement:
+          - Effect: Allow
+            Action: s3:GetObject
+            Resource: !Sub "arn:${AWS::Partition}:s3:::whizzdrivers-documents-${Environment}-${AWS::AccountId}/drivers/*/profile_selfie/*"
         - Statement:
           - Effect: Allow
             Action:

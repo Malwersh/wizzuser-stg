@@ -6,6 +6,13 @@ const { isIP } = require('node:net');
 const previewPageSize = 8;
 const expandedModes = new Set(['SAME_DISTRICT', 'SAME_GOVERNORATE', 'ADJACENT_REGIONS']);
 
+function isPublishedRestaurant(business) {
+ return business.isActive === true && ['approved', 'active'].includes(business.status) &&
+  (business.onboardingSchemaVersion === undefined || business.onboardingComplete === true) &&
+  business.platformSuspended !== true && business.ordersBlocked !== true &&
+  business.isDeleted !== true && business.deletedAt == null && business.deletionRequestId == null;
+}
+
 function createNeighboringRestaurants({ db, sdk, tables, regionApi, preview }) {
  async function prepare(regionId, point) {
   if (!point || !tables.policy || !preview) return null;
@@ -56,7 +63,7 @@ function createNeighboringRestaurants({ db, sdk, tables, regionApi, preview }) {
  }
 
  function candidate(search, business, latitude, longitude) {
-  if (!search || !business.businessId || business.acceptingOrders === false || business.ordersBlocked === true ||
+  if (!search || !business.businessId || business.ordersBlocked === true ||
       !Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
   const distanceKm = haversineDistance(search.point.latitude, search.point.longitude, latitude, longitude);
   if (distanceKm > search.maxKm) return null;
@@ -83,15 +90,19 @@ function createNeighboringRestaurants({ db, sdk, tables, regionApi, preview }) {
 }
 
 function buildNeighboringRestaurants({ db, sdk, regionApi, sourceIp, env = process.env }) {
- const target = env.NEIGHBOR_PREVIEW_FUNCTION;
+ const production = env.ENVIRONMENT === 'production';
+ const target = env.NEIGHBOR_PREVIEW_FUNCTION ??
+  (production ? 'wizz-production-customer-delivery-quotes' : undefined);
+ const policy = env.NEIGHBOR_PRICING_TABLE ?? (production ? 'wizz-production-PlatformStaff' : undefined);
+ const neighbors = env.REGION_NEIGHBORS_TABLE ?? (production ? 'wizz-production-RegionNeighbors' : undefined);
  if (!target) return null;
- if (!env.NEIGHBOR_PRICING_TABLE || typeof sourceIp !== 'string' || !isIP(sourceIp)) {
+ if (!policy || typeof sourceIp !== 'string' || !isIP(sourceIp)) {
   throw Object.assign(Error('DELIVERY_CHECK_UNAVAILABLE'), { status: 503, code: 'DELIVERY_CHECK_UNAVAILABLE' });
  }
  const { LambdaClient, InvokeCommand } = require('@aws-sdk/client-lambda');
  const lambda = new LambdaClient({ maxAttempts: 1 });
  return createNeighboringRestaurants({
-  db, sdk, regionApi, tables: { policy: env.NEIGHBOR_PRICING_TABLE, neighbors: env.REGION_NEIGHBORS_TABLE },
+  db, sdk, regionApi, tables: { policy, neighbors },
   preview: async selections => {
    const result = await lambda.send(new InvokeCommand({
     FunctionName: target, Payload: Buffer.from(JSON.stringify({ neighboringBranchPreviews: selections, sourceIp })),
@@ -104,4 +115,4 @@ function buildNeighboringRestaurants({ db, sdk, regionApi, sourceIp, env = proce
  });
 }
 
-module.exports = { createNeighboringRestaurants, buildNeighboringRestaurants, previewPageSize };
+module.exports = { createNeighboringRestaurants, buildNeighboringRestaurants, previewPageSize, isPublishedRestaurant };

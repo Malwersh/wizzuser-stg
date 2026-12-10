@@ -591,7 +591,9 @@ async function handleOrder321(event, pointDb=null) {
             ...(currentOffers.addressCondition ? [currentOffers.addressCondition] : [])
         ];
         let discountItems = [];
-        if (body.discountId || body.promoCode || body.platformDiscountId || body.deliveryBenefitId || minimumPolicy.minimumOrderIqd(minimumBranch)!==null) {
+        let pricedOptionLines = [];
+        if (body.discountId || body.promoCode || body.platformDiscountId || body.deliveryBenefitId || minimumPolicy.minimumOrderIqd(minimumBranch)!==null ||
+            (commercialMode!=='REQUIRED' && processedItems.some(item => item.selectedOptions))) {
             if (require('../shared/discount-contract').hasDiscountCustomizations(body.items)) throw Object.assign(Error('UNSUPPORTED_DISCOUNT_ITEMS'),{statusCode:409});
             const catalog = await createStagingOrderGoodsPricing({db:dynamoDb}).price({branchId:body.storeId,
                 items:body.items.map(require('../shared/discount-contract').discountGoodsSelection)});
@@ -600,6 +602,7 @@ async function handleOrder321(event, pointDb=null) {
                 throw Object.assign(Error('CART_PRICE_CHANGED'),{statusCode:409});
             if(commercialMode!=='REQUIRED')minimumPolicy.assertMinimumOrder(minimumBranch,catalog.goodsGross.minorAmount);
             catalog.lines.forEach((line,n)=>{if(line.lineId)processedItems[n].lineId=line.lineId;});
+            pricedOptionLines = catalog.lines;
             discountItems = catalogItems(catalog);
             discountOperations.push(...catalog.conditions);
         }
@@ -639,6 +642,7 @@ async function handleOrder321(event, pointDb=null) {
                 tip:moneyFromMinor(tip)});
             if(commercial.calculation.allocationInput.goodsGross.minorAmount!==goodsSubtotal || commercial.goodsLines.some((l,n)=>processedItems[n]?.itemId!==l.productId || processedItems[n]?.unitPrice!==l.unitPrice.minorAmount))
                 throw Object.assign(Error('CART_PRICE_CHANGED'),{statusCode:409});
+            pricedOptionLines = commercial.goodsLines;
             commercial.goodsLines.forEach((line,n)=>{if(line.lineId)processedItems[n].lineId=line.lineId;});
             deliveryFee=commercial.calculation.allocationInput.customerDeliveryFee.minorAmount;
             // Legacy compatibility only. A published cash policy supplies the audited
@@ -877,7 +881,10 @@ async function handleOrder321(event, pointDb=null) {
             deliveryProvider: body.deliveryProvider || 'platform',
             
             // Cart Snapshot (ه)
-            items: processedItems,
+            items: processedItems.map((item, index) => {
+                const optionSummary = pricedOptionLines[index]?.optionSummary;
+                return optionSummary?.length ? {...item, optionSummary} : item;
+            }),
             
             // Pricing - Complete Schema (و)
             pricing: {

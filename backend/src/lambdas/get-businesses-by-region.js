@@ -8,7 +8,7 @@ const dynamodb = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallO
 // Table names
 const regions = require('../utils/customer-regions-313');
 const { haversineDistance } = require('../utils/haversine');
-const { buildNeighboringRestaurants, previewPageSize } = require('../utils/neighboring-restaurants');
+const { buildNeighboringRestaurants, previewPageSize, isPublishedRestaurant } = require('../utils/neighboring-restaurants');
 const BUSINESSES_TABLE = process.env.BUSINESSES_TABLE || 'WhizzMerchants_Businesses';
 
 async function list(event, nearby) {
@@ -75,8 +75,7 @@ async function list(event, nearby) {
       }));
       for (const business of batch.Items || []) {
         if (!business.businessId || seen.has(business.businessId) || (category && business.category !== category) ||
-            (deliveryCheck && (business.acceptingOrders === false || business.ordersBlocked === true)) ||
-            (nearby && business.acceptingOrders !== true) ||
+            !isPublishedRestaurant(business) ||
             (newOnly === 'true' && !(business.createdAt > newSince))) continue;
         const lat = business.latitude ?? business.address?.latitude, lng = business.longitude ?? business.address?.longitude;
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;

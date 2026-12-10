@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createNeighboringRestaurants } = require('../src/utils/neighboring-restaurants');
+const { createNeighboringRestaurants, isPublishedRestaurant } = require('../src/utils/neighboring-restaurants');
 
 const point = { latitude: 31.91, longitude: 44.31 };
 const shape = { type: 'Polygon', coordinates: [[[44.32,31.90],[44.34,31.90],[44.34,31.93],[44.32,31.93],[44.32,31.90]]] };
@@ -63,9 +63,20 @@ test('published rule, validated neighboring region, near point and successful ro
  assert.equal(f.calls.length, 3);
  assert.equal(f.service.candidate(search, { businessId: 'far' }, 32.0, 44.33), null);
  assert.equal(f.service.candidate(search, { businessId: 'blocked', ordersBlocked: true }, 31.915, 44.33), null);
+ assert.ok(f.service.candidate(search, { businessId: 'paused', acceptingOrders: false }, 31.915, 44.33));
  const candidate = id => f.service.candidate(search, { businessId: id }, 31.915, 44.33);
  assert.deepEqual(await f.service.qualify(search, [candidate('rejected'), candidate('approved')]), [{
   businessId: 'approved', regionId: 'neighbor', isNeighborRegion: true, roadDistanceMeters: 3100, deliveryTime: 20,
  }]);
  assert.deepEqual(f.selections, ['rejected', 'approved'].map(branchId => ({ branchId, regionId: 'destination', point })));
+});
+
+test('catalog visibility keeps paused and closed restaurants and excludes unpublished branches', () => {
+ const branch = {isActive:true,status:'approved',onboardingSchemaVersion:2,onboardingComplete:true};
+ assert.equal(isPublishedRestaurant({...branch,acceptingOrders:false}),true);
+ assert.equal(isPublishedRestaurant({...branch,isWithinWorkingHours:false}),true);
+ for (const patch of [{isActive:false},{status:'pending'},{onboardingComplete:false},
+  {ordersBlocked:true},{platformSuspended:true},{deletionRequestId:'request'},{isDeleted:true}]) {
+  assert.equal(isPublishedRestaurant({...branch,...patch}),false);
+ }
 });

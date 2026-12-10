@@ -135,3 +135,19 @@ test('two configurations of the same product compare prices by line and preserve
  assert.deepEqual(Array.from(f.writes[0].order.items,i=>i.lineId),['CONFIG#salad','CONFIG#rice']);
  assert.deepEqual(Array.from(f.writes[0].order.items,i=>i.unitPrice),[1000000,2000000]);
 });
+
+test('checkout saves the server size and quantity summary for the merchant', async () => {
+ const catalogLines = [
+  {productId:'one', quantity:1, unitPrice:{minorAmount:1000000}, lineId:'CONFIG#drink', optionSummary:['الحجم: وسط', 'المشروبات: بيبسي × 3']},
+  {productId:'two', quantity:1, unitPrice:{minorAmount:2000000}},
+ ];
+ const f = handlerFixture({catalogLines});
+ const response = await f.invoke({items:[
+  {id:'one', price:1000, quantity:1, selected_options:{size:['medium'],drinks:['pepsi','pepsi','pepsi']}, optionSummary:['client label']},
+  {id:'two', price:2000, quantity:1},
+ ]});
+ assert.equal(response.statusCode, 201, response.body);
+ const stored = JSON.parse(JSON.stringify(f.writes[0].order.items[0]));
+ assert.deepEqual(stored.selectedOptions, {size:['medium'],drinks:['pepsi','pepsi','pepsi']});
+ assert.deepEqual(stored.optionSummary, ['الحجم: وسط', 'المشروبات: بيبسي × 3']);
+});

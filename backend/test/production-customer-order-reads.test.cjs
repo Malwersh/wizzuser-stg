@@ -9,7 +9,7 @@ const env = {
   USER_POOL_ID: 'us-east-1_rNtNKVsVf', USER_POOL_CLIENT_ID: '3e8p0ouglrprpd0a3pc91du0hg',
 };
 
-function scenario() {
+function scenario({ orderPatch = {}, signPhoto, driver = { name: 'Assigned driver' } } = {}) {
   const dbCalls = [];
   const list = '/users/{user_id}/orders';
   const detail = '/orders/{orderId}';
@@ -19,7 +19,7 @@ function scenario() {
   })).toString('base64url') + '.signature';
   const owner = { userId: 'alice', userSub: 'alice', orderId: 'order-one', status: 'pending',
     pricing: { total: 6500000 }, financialSnapshot: { private: true }, financialOutcome: 'internal',
-    exceptionCancellation: { caseId: 'case-1', state: 'REQUESTED', reviewerNote: 'internal' } };
+    exceptionCancellation: { caseId: 'case-1', state: 'REQUESTED', reviewerNote: 'internal' }, ...orderPatch };
   const other = { ...owner, userId: 'bob', userSub: 'bob', orderId: 'order-two' };
   const db = { async send(command) {
     const input = command.input;
@@ -27,6 +27,7 @@ function scenario() {
     if (input.TableName === 'wizz-production-Customers') {
       return { Item: { userId: 'alice', cognitoSub: 'alice', isActive: true } };
     }
+    if (input.TableName === 'wizz-production-Drivers') return { Item: driver };
     if (input.IndexName === 'GSI_User') return { Items: [owner, other] };
     if (input.Key?.PK === 'ORDER#order-one') return { Item: owner };
     return { Item: other };
@@ -35,7 +36,7 @@ function scenario() {
     assert.equal(command.input.AccessToken, token);
     return { Username: 'alice', UserAttributes: [{ Name: 'sub', Value: 'alice' }] };
   } };
-  const handler = createOrderReads({ db, cognito, env, now: () => Date.parse('2026-11-23T00:00:00Z') });
+  const handler = createOrderReads({ db, cognito, env, signPhoto, now: () => Date.parse('2026-11-23T00:00:00Z') });
   const invoke = async (resource, pathParameters, extra = {}) => {
     const response = await handler({ resource, pathParameters, httpMethod: 'GET',
       requestContext: { stage: 'production' }, headers: { Authorization: 'Bearer ' + token }, ...extra });
@@ -62,4 +63,30 @@ test('order reads reject missing login, another user, and details of another use
   assert.ok(!dbCalls.some(call => call.IndexName === 'GSI_User'));
   assert.equal((await invoke(detail, { orderId: 'order-two' })).statusCode, 404);
   assert.equal((await invoke(detail, { orderId: 'order-one' })).statusCode, 200);
+});
+
+test('only the order owner receives the active assigned driver photo', async () => {
+  const signed = [];
+  const { invoke, detail } = scenario({
+    orderPatch: {status:'assigned', driverId:'driver-one'},
+    signPhoto: async (id) => {
+      signed.push(id);
+      return 'https://example.test/photo';
+    },
+  });
+  const foreign = await invoke(detail, { orderId:'order-two' });
+  assert.equal(foreign.statusCode, 404);
+  assert.deepEqual(signed, []);
+  const owned = await invoke(detail, { orderId:'order-one' });
+  assert.equal(owned.data.order.driverPhotoUrl, 'https://example.test/photo');
+  assert.deepEqual(signed, ['driver-one']);
+});
+
+test('active order owner receives the phone of the assigned driver', async () => {
+  const { invoke, detail } = scenario({
+    orderPatch: {status:'assigned', assignedDriverId:'driver-one'},
+    driver: {name:'Assigned driver', phoneNumber:'+9647700000000'},
+  });
+  assert.equal((await invoke(detail, { orderId:'order-two' })).statusCode, 404);
+  assert.equal((await invoke(detail, { orderId:'order-one' })).data.order.driverPhone, '+9647700000000');
 });

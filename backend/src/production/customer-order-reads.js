@@ -1,3 +1,4 @@
+const {canShowDriverPhoto, createDriverPhotoSigner} = require('../functions/shared/driver-order-photo');
 'use strict';
 
 const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
@@ -30,6 +31,7 @@ const publicFields = [
   'items', 'pricing', 'status', 'returnStatus', 'paymentMethod', 'paymentStatus',
   'deliveryAddress', 'deliveryInstructions', 'customerPhone', 'customerName', 'customerEmail',
   'createdAt', 'updatedAt', 'confirmedAt', 'estimatedDeliveryTime', 'actualDeliveryTime',
+  'preparingAt', 'preparationStartedAt', 'inKitchenAt', 'readyAt',
   'deliveryEstimate', 'estimatedReadyAt', 'estimatedPreparationTime', 'cancelReason',
   'driverId', 'assignedDriverId', 'driverName', 'driverPhone', 'vehicleType', 'vehiclePlate',
   'driverSearchUnavailable', 'scheduledAt', 'merchantAcceptanceDeadlineAt',
@@ -58,7 +60,7 @@ function subject(event) {
   }
 }
 
-function createOrderReads({ db, cognito, env = process.env, now = Date.now }) {
+function createOrderReads({ db, cognito, env = process.env, now = Date.now, signPhoto = createDriverPhotoSigner('wizz-production-driver-documents-746727375268-us-east-1') }) {
   const get = async (TableName, Key, projection) => (await db.send(new GetCommand({
     TableName, Key, ConsistentRead: true, ...projection,
   }))).Item;
@@ -92,12 +94,17 @@ function createOrderReads({ db, cognito, env = process.env, now = Date.now }) {
         const order = await get(ordersTable, { PK: 'ORDER#' + orderId, SK: 'META' });
         if (!owned(order, sub) || order.orderId !== orderId) return fail(404, 'ORDER_NOT_FOUND');
         const view = publicOrder(order);
-        if (id(order.driverId) && !isTerminalOrderStatus(order.status)) {
-          const driver = await get(driversTable, { driverId: order.driverId }, {
-            ProjectionExpression: '#name, vehicleType, licenseNumber',
+        const driverId = order.driverId || order.assignedDriverId;
+        if (id(driverId) && !isTerminalOrderStatus(order.status)) {
+          const driver = await get(driversTable, { driverId }, {
+            ProjectionExpression: '#name, vehicleType, licenseNumber, phoneNumber, phone, approvedProfilePhotoUrl, deletionRequestId, deletedAt, isDeleted',
             ExpressionAttributeNames: { '#name': 'name' },
           });
           if (driver) {
+            if (canShowDriverPhoto(order)) view.driverPhotoUrl = await signPhoto(driverId, driver);
+            if (!driver.deletionRequestId && !driver.deletedAt && driver.isDeleted !== true && (typeof view.driverPhone !== 'string' || !view.driverPhone.trim())) {
+              view.driverPhone = [driver.phoneNumber, driver.phone].find(value => typeof value === 'string' && value.trim());
+            }
             view.driverName ??= driver.name;
             view.vehicleType ??= driver.vehicleType;
             view.vehiclePlate ??= driver.licenseNumber;

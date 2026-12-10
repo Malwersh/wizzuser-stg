@@ -2,6 +2,7 @@
 
 const { accountGuard } = require('../functions/create-order/account-guard');
 const runtime = require('../functions/delivery-quotes/runtime');
+const { neighboringRequest, readCatalogPointPreviews } = require('../functions/delivery-quotes/neighboring-reader');
 
 const path = '/delivery-quotes';
 const pointPath = '/storefront-point-preview';
@@ -66,6 +67,12 @@ function quoteFailure(error) {
 
 function createHandler({ db, cognito, secrets, env = process.env, services = runtime }) {
   return async event => {
+    if (neighboringRequest(event)) {
+      if (!configured(env) || env.STOREFRONT_POINT_PREVIEW_ENABLED !== 'true') throw Error('DELIVERY_CHECK_UNAVAILABLE');
+      return readCatalogPointPreviews({
+        runtime: services, env, db, selections: event.neighboringBranchPreviews, sourceIp: event.sourceIp,
+      });
+    }
     const pointPreview = event?.resource === pointPath;
     if (event?.requestContext?.stage !== 'production' || (!pointPreview && event.resource !== path)) {
       return failure(404, 'NOT_FOUND');
