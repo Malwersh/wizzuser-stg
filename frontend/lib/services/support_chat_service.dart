@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'support_conversation_store.dart';
 import 'package:flutter/foundation.dart';
+import '../config/api_config.dart';
 import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -37,8 +38,9 @@ class SupportChatService extends ChangeNotifier {
     this.endpoint = defaultEndpoint,
     this.attachmentsEndpoint = const String.fromEnvironment(
       'SUPPORT_ATTACHMENTS_API_URL',
-      defaultValue:
-          'https://5ytyphpnkc.execute-api.us-east-1.amazonaws.com/staging/support/attachments',
+      defaultValue: ApiConfig.environment == 'production'
+          ? 'https://rdrpzzb1kc.execute-api.us-east-1.amazonaws.com/production/support/attachments'
+          : 'https://5ytyphpnkc.execute-api.us-east-1.amazonaws.com/staging/support/attachments',
     ),
     http.Client? attachmentClient,
     WebSocketChannel Function(Uri)? channelFactory,
@@ -46,8 +48,9 @@ class SupportChatService extends ChangeNotifier {
        _imageClient = attachmentClient ?? http.Client();
   static const defaultEndpoint = String.fromEnvironment(
     'SUPPORT_WEBSOCKET_URL',
-    defaultValue:
-        'wss://vzvnqu5jhl.execute-api.us-east-1.amazonaws.com/staging',
+    defaultValue: ApiConfig.environment == 'production'
+        ? 'wss://x7o502lmzk.execute-api.us-east-1.amazonaws.com/production'
+        : 'wss://vzvnqu5jhl.execute-api.us-east-1.amazonaws.com/staging',
   );
   final Future<String?> Function() tokenProvider;
   final String customerName;
