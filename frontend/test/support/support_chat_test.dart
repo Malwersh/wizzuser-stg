@@ -70,12 +70,14 @@ class Fixture {
           as String;
   final channels = <FakeChannel>[];
   final uris = <Uri>[];
+  final headers = <Map<String, String>>[];
   late final service = SupportChatService(
     tokenProvider: () async => 'fresh-token',
     attachmentsEndpoint: 'https://support.invalid/images',
     attachmentClient: imageClient,
-    channelFactory: (uri) {
+    authorizedChannelFactory: (uri, h) {
       uris.add(uri);
+      headers.add(h);
       final channel = FakeChannel();
       channels.add(channel);
       return channel;
@@ -94,7 +96,8 @@ void main() {
       final f = Fixture();
       await f.service.connect();
       expect(f.uris.single.queryParameters['userType'], 'customer');
-      expect(f.uris.single.queryParameters['token'], 'fresh-token');
+      expect(f.uris.single.queryParameters.containsKey('token'), false);
+      expect(f.headers.single['Authorization'], 'Bearer fresh-token');
       expect(f.channels.single.sent.single['action'], 'chat_customer_connect');
       expect(f.service.ready, false);
       f.service.draft = 'مسودة';

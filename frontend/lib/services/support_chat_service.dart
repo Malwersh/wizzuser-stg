@@ -5,6 +5,7 @@ import 'support_conversation_store.dart';
 import 'package:flutter/foundation.dart';
 import '../config/api_config.dart';
 import 'package:uuid/uuid.dart';
+import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 class SupportReply {
@@ -44,7 +45,10 @@ class SupportChatService extends ChangeNotifier {
     ),
     http.Client? attachmentClient,
     WebSocketChannel Function(Uri)? channelFactory,
-  }) : _factory = channelFactory ?? WebSocketChannel.connect,
+    WebSocketChannel Function(Uri, Map<String, String>)?
+    authorizedChannelFactory,
+  }) : _legacyFactory = channelFactory,
+       _authorizedFactory = authorizedChannelFactory,
        _imageClient = attachmentClient ?? http.Client();
   static const defaultEndpoint = String.fromEnvironment(
     'SUPPORT_WEBSOCKET_URL',
@@ -61,7 +65,8 @@ class SupportChatService extends ChangeNotifier {
   final String attachmentsEndpoint;
   final http.Client _imageClient;
   bool get imagesAvailable => attachmentsEndpoint.isNotEmpty;
-  final WebSocketChannel Function(Uri) _factory;
+  final WebSocketChannel Function(Uri)? _legacyFactory;
+  final WebSocketChannel Function(Uri, Map<String, String>)? _authorizedFactory;
   String _sessionId = 'customer_${const Uuid().v4()}';
   String get sessionId => _sessionId;
   final List<SupportReply> _messages = [];
@@ -219,9 +224,15 @@ class SupportChatService extends ChangeNotifier {
         _reconnect = false;
         throw StateError('Sign in required');
       }
-      final channel = _factory(
-        base.replace(queryParameters: {'token': token, 'userType': 'customer'}),
+      final uri = base.replace(
+        queryParameters: {'userType': 'customer', 'platform': 'wizzuser_app'},
       );
+      final headers = {'Authorization': 'Bearer $token'};
+      final channel = _authorizedFactory != null
+          ? _authorizedFactory!(uri, headers)
+          : _legacyFactory != null
+          ? _legacyFactory!(uri)
+          : IOWebSocketChannel.connect(uri, headers: headers);
       _channel = channel;
       _subscription = channel.stream.listen(
         (data) {
