@@ -6,12 +6,15 @@ import '../services/customer_support_chat.dart';
 
 /// Existing support conversation for a verified customer order.
 class CustomerSupportChatScreen extends StatefulWidget {
-  final String orderId, sessionId;
+  final String orderId;
+
+  /// Null opens the customer's general support conversation.
+  final String? sessionId;
   final CustomerSupportChat Function()? createChat;
   const CustomerSupportChatScreen({
     super.key,
-    required this.orderId,
-    required this.sessionId,
+    this.orderId = '',
+    this.sessionId,
     this.createChat,
   });
   @override
@@ -23,7 +26,7 @@ class _CustomerSupportChatScreenState extends State<CustomerSupportChatScreen>
     with WidgetsBindingObserver {
   late final CustomerSupportChat _chat;
   final _text = TextEditingController();
-  bool _restoredDraft = false;
+  bool _restoredDraft = false, _renewedClosed = false;
   String? _owner;
   @override
   void initState() {
@@ -83,6 +86,15 @@ class _CustomerSupportChatScreenState extends State<CustomerSupportChatScreen>
   }
 
   void _changed() {
+    // The general conversation resumes the last session. If the platform
+    // already closed it, open a new one instead of leaving a dead chat.
+    if (widget.sessionId == null &&
+        !_renewedClosed &&
+        _chat.status == 'closed' &&
+        _chat.messages.isEmpty) {
+      _renewedClosed = true;
+      Future.microtask(() => _chat.connect(newConversation: true));
+    }
     if (!_restoredDraft && _chat.connected) {
       _restoredDraft = true;
       if (_text.text.isEmpty) _text.text = _chat.draft;
@@ -158,7 +170,9 @@ class _CustomerSupportChatScreenState extends State<CustomerSupportChatScreen>
                           height: 24,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                        : !_chat.connected && _chat.status != 'closed'
+                        : !_chat.connected &&
+                            (_chat.status != 'closed' ||
+                                widget.sessionId == null)
                         ? TextButton(
                           onPressed:
                               () => _chat.connect(

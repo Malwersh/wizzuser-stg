@@ -20,7 +20,7 @@ import 'language_settings_screen.dart';
 import 'country_settings_screen.dart';
 import 'delete_account_screen.dart';
 import 'personal_info_screen.dart';
-import 'support_chat_screen.dart';
+import 'customer_support_chat_screen.dart';
 import 'account_more_screen.dart';
 import 'customer_wallet_screen.dart';
 
@@ -473,7 +473,7 @@ class _ImprovedAccountScreenState extends State<ImprovedAccountScreen> {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => AccountMoreScreen(
         onSupport: () => Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) => const SupportChatScreen())),
+          builder: (_) => const CustomerSupportChatScreen())),
         onDeleteAccount: _navigateToDeleteAccount,
         onLogout: _showLogoutDialog,
       ),

@@ -52,7 +52,12 @@ class CustomerSupportChat extends ChangeNotifier {
             ? 'wss://vzvnqu5jhl.execute-api.us-east-1.amazonaws.com/staging'
             : '',
   );
-  final String orderId, fixedSessionId;
+  final String orderId;
+
+  /// Session opened from a notification or an order. When null, this is the
+  /// customer's general support conversation (Account → More → Support): the
+  /// last session is resumed and a fresh one is created only when requested.
+  final String? fixedSessionId;
   final Future<SupportIdentity> Function() identity;
   final SupportTransport Function(Uri, String) transport;
   final Future<String?> Function(String) readSession;
@@ -175,7 +180,7 @@ class CustomerSupportChat extends ChangeNotifier {
   bool get connected => status == 'connected';
   CustomerSupportChat({
     required this.orderId,
-    required this.fixedSessionId,
+    this.fixedSessionId,
     Future<SupportIdentity> Function()? identity,
     SupportTransport Function(Uri, String)? transport,
     Future<String?> Function(String)? readSession,
@@ -200,12 +205,8 @@ class CustomerSupportChat extends ChangeNotifier {
     final subject = claims['sub'];
     if (subject is! String || subject.isEmpty)
       throw StateError('AUTH_REQUIRED');
-    return SupportIdentity(
-      subject,
-      token,
-      '${session.currentUser?['name'] ?? 'زبون'}',
-      '',
-    );
+    final name = '${session.currentUser?['name'] ?? ''}'.trim();
+    return SupportIdentity(subject, token, name.isEmpty ? 'زبون' : name, '');
   }
 
   static Future<String> orderSessionId(String orderId) async {
@@ -296,7 +297,17 @@ class CustomerSupportChat extends ChangeNotifier {
       final savedDraft = await readSession('$key:draft');
       if (_disposed || generation != _generation) return;
       if (draft.isEmpty) draft = savedDraft ?? '';
-      _sessionId = fixedSessionId;
+      final fixed = fixedSessionId;
+      if (fixed != null && fixed.isNotEmpty) {
+        _sessionId = fixed;
+      } else {
+        final saved = newConversation ? null : await readSession(key);
+        if (_disposed || generation != _generation) return;
+        _sessionId =
+            saved != null && saved.isNotEmpty && saved.length <= 200
+                ? saved
+                : 'customer_${const Uuid().v4()}';
+      }
       final uri = Uri.parse(endpoint);
       if (uri.scheme != 'wss' ||
           uri.host.isEmpty ||
