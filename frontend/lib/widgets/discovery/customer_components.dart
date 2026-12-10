@@ -145,11 +145,15 @@ class MealChoiceGroup extends StatelessWidget {
   final OptionGroup group;
   final Set<String> selected;
   final ValueChanged<Set<String>> onChanged;
+  final List<String> quantities;
+  final ValueChanged<List<String>>? onQuantitiesChanged;
   const MealChoiceGroup({
     super.key,
     required this.group,
     required this.selected,
     required this.onChanged,
+    this.quantities = const [],
+    this.onQuantitiesChanged,
   });
   bool get complete =>
       (!group.required || selected.isNotEmpty) &&
@@ -163,8 +167,8 @@ class MealChoiceGroup extends StatelessWidget {
                 ? 'اختر خيارًا واحدًا'
                 : 'اختر خيارًا واحدًا أو تابع بدونه')
             : (group.required
-                ? 'اختر خيارًا واحدًا على الأقل، حتى ${group.maxSelections}'
-                : 'اختر حتى ${group.maxSelections}');
+                ? 'اختر خيارًا واحدًا على الأقل، حتى ${formatArabicNumber(group.maxSelections)}'
+                : 'اختر حتى ${formatArabicNumber(group.maxSelections)}');
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(16),
@@ -182,7 +186,7 @@ class MealChoiceGroup extends StatelessWidget {
                 child: Text(
                   group.title,
                   style: const TextStyle(
-                    fontSize: 18,
+                    fontSize: 20,
                     fontWeight: FontWeight.w700,
                     color: discoveryInk,
                   ),
@@ -214,14 +218,133 @@ class MealChoiceGroup extends StatelessWidget {
             padding: const EdgeInsets.only(top: 5, bottom: 12),
             child: Text(
               instruction,
-              style: const TextStyle(color: Color(0xFF647184), fontSize: 13),
+              style: const TextStyle(color: Color(0xFF647184), fontSize: 15),
             ),
           ),
           ...group.options.map((option) {
             final chosen = selected.contains(option.id);
             final enabled =
                 option.isAvailable &&
-                (chosen || single || selected.length < group.maxSelections);
+                (chosen ||
+                    single ||
+                    (selected.length < group.maxSelections &&
+                        quantities.length < 40));
+            if (option.maxQuantity > 1 && onQuantitiesChanged != null) {
+              final quantity = quantities.where((id) => id == option.id).length;
+              final canIncrease =
+                  enabled &&
+                  quantity < option.maxQuantity &&
+                  (quantities.length < 40 || (single && !chosen));
+              final price = formatIqd(option.unitSurcharge, arabic: true);
+              final included = formatArabicNumber(option.includedQuantity);
+              final rate =
+                  option.includedQuantity == 0
+                      ? '$price للوحدة'
+                      : '$price للوحدة الزائدة';
+              return Container(
+                key: ValueKey('quantity-choice-${group.id}-${option.id}'),
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                decoration: BoxDecoration(
+                  color: chosen ? const Color(0xFFEEF3FA) : Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: chosen ? discoveryInk : const Color(0xFFE3E7EE),
+                    width: chosen ? 1.5 : 1,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            option.name,
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color:
+                                  option.isAvailable
+                                      ? discoveryInk
+                                      : Colors.grey,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _OptionQuantityControl(
+                          quantity: quantity,
+                          name: option.name,
+                          onDecrease:
+                              quantity == 0
+                                  ? null
+                                  : () {
+                                    onQuantitiesChanged!(
+                                      [...quantities]..remove(option.id),
+                                    );
+                                  },
+                          onIncrease:
+                              !canIncrease
+                                  ? null
+                                  : () {
+                                    onQuantitiesChanged!([
+                                      if (!single || chosen) ...quantities,
+                                      option.id,
+                                    ]);
+                                  },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    if (option.isAvailable)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (option.includedQuantity > 0)
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE8F2EB),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                child: Text(
+                                  '$included ضمن السعر',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF24623A),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          Text(
+                            rate,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: discoveryInk,
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      const Text(
+                        'غير متوفر',
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: Color(0xFF647184),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            }
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Semantics(
@@ -286,25 +409,27 @@ class MealChoiceGroup extends StatelessWidget {
                                     option.isAvailable
                                         ? discoveryInk
                                         : Colors.grey,
-                                fontSize: 15,
+                                fontSize: 17,
                                 fontWeight:
                                     chosen ? FontWeight.w600 : FontWeight.w400,
                               ),
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Text(
-                            !option.isAvailable
-                                ? 'غير متوفر'
-                                : option.extraPrice > 0
-                                ? '+ ${formatIqd(option.extraPrice, arabic: true)}'
-                                : 'بدون زيادة',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color:
-                                  option.isAvailable
-                                      ? const Color(0xFF59687B)
-                                      : Colors.grey,
+                          Flexible(
+                            child: Text(
+                              !option.isAvailable
+                                  ? 'غير متوفر'
+                                  : option.extraPrice > 0
+                                  ? '+ ${formatIqd(option.extraPrice, arabic: true)}'
+                                  : 'بدون زيادة',
+                              style: TextStyle(
+                                fontSize: 14,
+                                color:
+                                    option.isAvailable
+                                        ? const Color(0xFF59687B)
+                                        : Colors.grey,
+                              ),
                             ),
                           ),
                         ],
@@ -315,6 +440,63 @@ class MealChoiceGroup extends StatelessWidget {
               ),
             );
           }),
+        ],
+      ),
+    );
+  }
+}
+
+class _OptionQuantityControl extends StatelessWidget {
+  final int quantity;
+  final String name;
+  final VoidCallback? onDecrease;
+  final VoidCallback? onIncrease;
+
+  const _OptionQuantityControl({
+    required this.quantity,
+    required this.name,
+    required this.onDecrease,
+    required this.onIncrease,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final buttonStyle = IconButton.styleFrom(
+      foregroundColor: discoveryInk,
+      disabledForegroundColor: const Color(0xFF8793A5),
+      minimumSize: const Size(44, 44),
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: const Color(0xFFDCE5F1)),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            style: buttonStyle,
+            tooltip: 'تقليل كمية $name',
+            onPressed: onDecrease,
+            icon: const Icon(Icons.remove, size: 20),
+          ),
+          Text(
+            formatArabicNumber(quantity),
+            style: const TextStyle(
+              fontFamily: 'CustomerNumerals',
+              fontSize: 21,
+              height: 1.15,
+              fontWeight: FontWeight.w700,
+              color: discoveryInk,
+            ),
+          ),
+          IconButton(
+            style: buttonStyle,
+            tooltip: 'زيادة كمية $name',
+            onPressed: onIncrease,
+            icon: const Icon(Icons.add, size: 20),
+          ),
         ],
       ),
     );
@@ -356,8 +538,10 @@ class CustomerOrderActionBar extends StatelessWidget {
           Text(
             formatArabicNumber(quantity),
             style: const TextStyle(
+              fontFamily: 'CustomerNumerals',
               color: discoveryInk,
-              fontWeight: FontWeight.w600,
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
             ),
           ),
           IconButton(
@@ -403,7 +587,7 @@ class CustomerOrderActionBar extends StatelessWidget {
                       'أضف إلى السلة',
                       textAlign: TextAlign.right,
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: 17,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -430,8 +614,8 @@ class CustomerOrderActionBar extends StatelessWidget {
                           formatIqd(total, arabic: true),
                           textDirection: TextDirection.rtl,
                           style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),

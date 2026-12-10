@@ -34,7 +34,7 @@ bool hasDiscountCustomizations(List<Map<String, dynamic>> items) => items.any((i
     final groups = value.keys.cast<String>().toList()..sort();
     for (final group in groups) {
       final ids = value[group];
-      if (!id.hasMatch(group) || ids is! List || ids.length > 40 || ids.any((v) => v is! String || !id.hasMatch(v)) || ids.toSet().length != ids.length) return true;
+      if (!id.hasMatch(group) || ids is! List || ids.length > 40 || ids.any((v) => v is! String || !id.hasMatch(v))) return true;
       if (ids.isNotEmpty) normalized[group] = ids.cast<String>().toList()..sort();
     }
     final encoded = jsonEncode(normalized);

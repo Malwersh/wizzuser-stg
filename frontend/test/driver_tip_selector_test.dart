@@ -30,7 +30,7 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('1000 د.ع'));
+    await tester.tap(find.text('١٬٠٠٠ د.ع'));
     await tester.pump();
     expect(tip, 1000);
     await tester.tap(find.text('مبلغ آخر'));
@@ -60,7 +60,7 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('1000 د.ع'));
+    await tester.tap(find.text('١٬٠٠٠ د.ع'));
     await tester.tap(find.text('مبلغ آخر'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);

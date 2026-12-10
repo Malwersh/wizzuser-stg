@@ -10,12 +10,25 @@ class Option {
   /// الزيادة على السعر الأساسي (يمكن أن تكون صفر)
   final double extraPrice;
   final bool isAvailable;
+  final double? extraUnitPrice;
+  double get unitSurcharge => extraUnitPrice ?? extraPrice;
+  final int includedQuantity;
+  final int? quantityLimit;
+  int get maxQuantity => quantityLimit ?? (extraUnitPrice == null ? 1 : 40);
+
+  double chargeFor(int quantity) =>
+      quantity > includedQuantity
+          ? (quantity - includedQuantity) * unitSurcharge
+          : 0;
 
   Option({
     required this.id,
     required this.name,
     required this.extraPrice,
     this.isAvailable = true,
+    this.includedQuantity = 0,
+    this.quantityLimit,
+    this.extraUnitPrice,
   });
 
   // إذا احتجنا لاحقاً لتحويل من/إلى JSON:
@@ -24,6 +37,9 @@ class Option {
     name: json['name'] as String,
     extraPrice: (json['extraPrice'] as num).toDouble(),
     isAvailable: json['isAvailable'] != false,
+    includedQuantity: json['includedQuantity'] as int? ?? 0,
+    quantityLimit: (json['maxQuantity'] as int?)?.clamp(1, 40),
+    extraUnitPrice: (json['extraUnitPrice'] as num?)?.toDouble(),
   );
 
   Map<String, dynamic> toJson() => {
@@ -31,6 +47,11 @@ class Option {
     'name': name,
     'extraPrice': extraPrice,
     'isAvailable': isAvailable,
+    if (maxQuantity > 1) ...{
+      'includedQuantity': includedQuantity,
+      if (quantityLimit != null) 'maxQuantity': quantityLimit,
+      'extraUnitPrice': unitSurcharge,
+    },
   };
 }
 
@@ -124,6 +145,9 @@ class OptionGroup {
                                 as num)
                             .toDouble()
                         : 0.0,
+                extraUnitPrice: (optMap['extraUnitPrice'] as num?)?.toDouble(),
+                includedQuantity: (optMap['includedQuantity'] as int?) ?? 0,
+                quantityLimit: (optMap['maxQuantity'] as int?)?.clamp(1, 40),
               ),
             );
           }

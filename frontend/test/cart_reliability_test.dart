@@ -16,7 +16,7 @@ import 'package:foodapp_user/screens/cart_screen.dart';
 import 'package:foodapp_user/services/storefront_pricing.dart';
 import 'package:foodapp_user/widgets/basket_line_card.dart';
 
-CartItem line({String note = '', Set<String> choices = const {}, String name = 'كباب يلعب النفس'}) => CartItem(
+CartItem line({String note = '', Iterable<String> choices = const [], String name = 'كباب يلعب النفس'}) => CartItem(
   storeId: 'b1', dish: Dish(id: 'p1', name: name, imageUrls: [], description: '', likesPercent: 0, likesCount: 0,
     basePrice: 3500, optionGroups: []), quantity: 1, unitPrice: 3500, totalPrice: 3500,
     selectedOptions: {'إضافات': choices}, specialInstructions: note);
@@ -41,6 +41,21 @@ void main() {
     cart.clear(); await cart.saveToStorage();
     await restored.loadFromStorage(); expect(restored.items, isEmpty);
     cart.dispose(); restored.dispose();
+  });
+  test('included and extra option units stay distinct after restoring the basket', () async {
+    final cart = CartModel();
+    final included = line(choices: ['pepsi']);
+    final extra = line(choices: ['pepsi', 'pepsi', 'pepsi']);
+    expect(included.lineKey, isNot(extra.lineKey));
+    cart.addItem(included);
+    cart.addItem(extra);
+    await cart.saveToStorage();
+    final restored = CartModel();
+    await restored.loadFromStorage();
+    expect(restored.items.map((item) => item.selectedOptions['إضافات']),
+        [['pepsi'], ['pepsi', 'pepsi', 'pepsi']]);
+    cart.dispose();
+    restored.dispose();
   });
   test('clearing and immediately adding another basket preserves the new basket in storage', () async {
     final cart=CartModel();cart.addItem(line());cart.clear();cart.addItem(line(note:'طلب جديد'));await cart.saveToStorage();
@@ -119,7 +134,7 @@ void main() {
     final add=find.byTooltip('زيادة كمية كباب يلعب النفس').first;
     for(var i=0;i<5;i++){await t.tap(add);}
     await t.pump();expect(state.cart.items[0].quantity,6);expect(state.cart.items[1].quantity,1);
-    expect(find.text('21,000 د.ع'),findsOneWidget);expect(t.takeException(),isNull);
+    expect(find.text('٢١٬٠٠٠ د.ع'),findsOneWidget);expect(t.takeException(),isNull);
     await t.pumpWidget(const SizedBox());pricing.dispose();state.dispose();
   });
   testWidgets('continue disables below goods minimum and enables at the boundary', (t) async {
