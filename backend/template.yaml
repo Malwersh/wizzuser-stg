@@ -5,6 +5,11 @@ Description: >
   Cognito + DynamoDB + Lambda + API Gateway + SNS + SES + WebSocket
 
 Parameters:
+  StoreOrderNumberEnabled:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+    Description: Enable persisted store order numbers after the separate Staging IAM policy is verified.
   Environment:
     Type: String
     Default: staging
@@ -75,6 +80,7 @@ Globals:
         SES_FROM_EMAIL: noreply@foodapp.com
 
 Conditions:
+  UseStoreOrderNumbers: !And [!Equals [!Ref Environment, staging], !Equals [!Ref StoreOrderNumberEnabled, 'true']]
   IsPointInvoice321: !And
     - !Condition IsCommercialStaging
     - !Equals [!Ref EnablePointInvoice321, 'true']
@@ -3985,6 +3991,7 @@ Resources:
       FunctionName: !Sub "WizzUser-CreateOrder-${Environment}"
       Environment:
         Variables:
+          STORE_ORDER_NUMBER_ENABLED: !If [UseStoreOrderNumbers, 'true', 'false']
           POINT_INVOICE_ENABLED: !If [IsPointInvoice321, 'true', 'false']
           MAPBOX_SECRET_ARN: !Ref PointInvoiceMapboxSecretArn
           BUSINESSES_TABLE: WhizzMerchants_Businesses

@@ -32,7 +32,7 @@ test('campaign cap is honored without changing original campaign or claiming fun
  const campaign={...raw(),maxDiscountAmount:250},r=await resolveDiscount(input(campaign));assert.equal(r.amount,250000);assert.equal(r.campaign.maxDiscountAmount,250);assert.equal(r.snapshot.provesFunding,false);
 });
 
-function handlerFixture({preview=false,totalMinor=3750000,catalogLines=null}={}){
+function handlerFixture({preview=false,totalMinor=3750000,catalogLines=null,storeNumbers=false}={}){
  const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
  const file=path.resolve(__dirname,'../src/functions/create-order/index.js'),realRequire=require('node:module').createRequire(file);
  const writes=[],customer={key:{pk:'USER#subject',sk:'ORDERS'},getCount:async()=>0,history:async()=>({uses:{}})};
@@ -48,6 +48,7 @@ function handlerFixture({preview=false,totalMinor=3750000,catalogLines=null}={})
   if(q.TableName==='WhizzMerchants_Discounts'&&q.Key.discountId==='m1')return {Item:merchantCampaign};
   if(q.TableName==='staging-WizzOfferJourney')return {};
   if(q.TableName==='WizzOrders')return {Items:[]};
+  if(storeNumbers&&q.TableName==='staging-WalletLifecycle'&&q.UpdateExpression==='ADD lastNumber :one')return {Attributes:{lastNumber:427}};
   if(q.TableName==='WhizzMerchants_Businesses')return {Item:{businessId:'branch',latitude:31.9,longitude:44.4,regionId:'region'}};
   if(q.TableName==='staging-MerchantPlatform'&&q.Key.pk==='BRANCH#branch'&&q.Key.sk==='INVENTORY_RESERVATION#order')return {};
   if(q.TableName==='WhizzMerchants_Products'&&['one','two'].includes(q.Key.productId)) {
@@ -65,7 +66,7 @@ function handlerFixture({preview=false,totalMinor=3750000,catalogLines=null}={})
  const modules={'@aws-sdk/client-dynamodb':{DynamoDBClient:class{}},'@aws-sdk/lib-dynamodb':{...sdk,DynamoDBDocumentClient:{from:()=>db}},'uuid':{v4:()=> 'synthetic'},'../shared/offer-context':{offerContext:async()=>context},'./quote-runtime/orderGoodsPricing':{createStagingOrderGoodsPricing:()=>({price:async input=>{selectors.push(input.items);return catalog;}})},'./quote-runtime/deliveryQuoteOrder':{createStagingQuoteOrder:()=>({prepare:async()=>quoted}),QuoteOrderError:class extends Error{}},'./quote-runtime/orderCommercialSource':{createStagingCommercialSource:()=>({prepare:async input=>{selectedDiscount=input.discount;return commercial;}})}};
  const scopeEnv=require('../../../whizzCentralPlatform-stg/backend/wallet-service/test/helpers/finance-rollout-fixture.cjs').scopeEnv({orders:[{orderId:'order',branchId:'branch',customerSubjectId:'subject'}]});
  modules['./quote-runtime/financeRollout']={createFinanceRollout:o=>require('../src/functions/create-order/quote-runtime/financeRollout').createFinanceRollout({...o,env:scopeEnv})};
- const exports={};vm.runInNewContext(fs.readFileSync(file,'utf8'),{exports,require:n=>modules[n]||realRequire(n),Buffer,Date,console:{log(){},warn(){},error(){}},process:{env:{USERS_TABLE:'WizzUser_users_staging',USER_POOL_ID:'us-east-1_TpyyrVkEE',USER_POOL_CLIENT_ID:'staging-client',AWS_REGION:'us-east-1',DELIVERY_QUOTE_MODE:'REQUIRED',COMMERCIAL_PRICING_MODE:'REQUIRED'}}});
+ const exports={};vm.runInNewContext(fs.readFileSync(file,'utf8'),{exports,require:n=>modules[n]||realRequire(n),Buffer,Date,console:{log(){},warn(){},error(){}},process:{env:{USERS_TABLE:'WizzUser_users_staging',USER_POOL_ID:'us-east-1_TpyyrVkEE',USER_POOL_CLIENT_ID:'staging-client',AWS_REGION:'us-east-1',DELIVERY_QUOTE_MODE:'REQUIRED',COMMERCIAL_PRICING_MODE:'REQUIRED',STORE_ORDER_NUMBER_ENABLED:String(storeNumbers)}}});
  const body={userId:'customer',storeId:'branch',storeName:'Store',storeAddress:'Address',deliveryAddress:{id:'address',latitude:31.91,longitude:44.41},paymentMethod:'cod',items:[{id:'one',price:1000,quantity:1},{id:'two',price:2000,quantity:1}],quoteId:'quote',idempotencyKey:'request',platformDiscountId:'p1',discount:250,commercialConsent:{digest:'consented',customerTotalMinor:3750000},...(preview?{action:'preview_commercial'}:{})};
  return {invoke:(patch={})=>exports.handler({httpMethod:'POST',resource:preview?'/orders/commercial-preview':'/orders',body:JSON.stringify({...body,...patch})}),writes,discount:()=>selectedDiscount,selectors};
 }
@@ -150,4 +151,18 @@ test('checkout saves the server size and quantity summary for the merchant', asy
  const stored = JSON.parse(JSON.stringify(f.writes[0].order.items[0]));
  assert.deepEqual(stored.selectedOptions, {size:['medium'],drinks:['pepsi','pepsi','pepsi']});
  assert.deepEqual(stored.optionSummary, ['الحجم: وسط', 'المشروبات: بيبسي × 3']);
+});
+
+test('checkout sends the saved short reference and its lookup in the same commit', async () => {
+ const fixture = handlerFixture({storeNumbers:true});
+ const response = await fixture.invoke({storeOrderNumber:'9999',storeOrderBusinessDate:'2000-01-01'});
+ assert.equal(response.statusCode,201,response.body);
+ const [{order,operations}] = fixture.writes;
+ assert.equal(order.storeOrderNumber,'0427');
+ assert.match(order.orderNumber,/^ORD[0-9]+$/);
+ assert.equal(JSON.parse(response.body).order.storeOrderNumber,'0427');
+ const lookup = operations.find(op => op.Put?.TableName === 'staging-WalletLifecycle').Put;
+ assert.equal(lookup.Item.operationId,'STORE_ORDER_NUMBER#branch#'+order.storeOrderBusinessDate+'#0427');
+ assert.equal(lookup.Item.targetOrderId,order.orderId);
+ assert.equal(lookup.ConditionExpression,'attribute_not_exists(operationId)');
 });

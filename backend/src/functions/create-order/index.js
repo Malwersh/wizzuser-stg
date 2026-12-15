@@ -13,6 +13,7 @@ const {createStagingCommercialSource} = require('./quote-runtime/orderCommercial
 const {createFinanceRollout}=require('./quote-runtime/financeRollout');
 const {moneyFromMinor} = require('./quote-runtime/money');
 const {createStagingOrderGoodsPricing} = require('./quote-runtime/orderGoodsPricing');
+const {reserveStoreOrderNumber}=require('./store-order-number');
 const {checkoutTables}=require('./quote-runtime/checkoutTables');
 
 const CENTRAL_NOTIFICATIONS_BASE_URL = String(process.env.CENTRAL_NOTIFICATIONS_BASE_URL || '').trim();
@@ -1036,6 +1037,11 @@ async function handleOrder321(event, pointDb=null) {
             if (resolvedDiscount.expiresAt !== null && resolvedDiscount.expiresAt !== undefined && Date.now() >= resolvedDiscount.expiresAt)
                 throw Object.assign(Error('DISCOUNT_EXPIRED'), {statusCode:409});
             discountOperations = await require('./quote-runtime/productInventory').reserveProductInventory(dynamoDb,order,discountOperations);
+            if (process.env.STORE_ORDER_NUMBER_ENABLED === 'true') {
+                const number = await reserveStoreOrderNumber(baseDynamoDb, tables.lifecycle, order);
+                Object.assign(order, number.fields);
+                discountOperations.push(number.lookup);
+            }
             if (quotedOrder) {
                 const saved = await quotedOrder.commit(order, discountOperations, commercial?.deliveryFunding);
                 if (saved.replayed) return quotedResponse(saved.order, true);
