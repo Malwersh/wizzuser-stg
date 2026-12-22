@@ -4,6 +4,7 @@ import 'dart:developer' as developer;
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:web_socket_channel/status.dart' as status;
 import 'business_status_cache.dart';
+import 'session_service.dart';
 import '../config/api_config.dart';
 
 /// خدمة WebSocket لتحديثات حالة المطاعم الفورية
@@ -11,9 +12,22 @@ class BusinessWebSocketService {
   static BusinessWebSocketService? _instance;
   static BusinessWebSocketService get instance => _instance ??= BusinessWebSocketService._();
   
-  BusinessWebSocketService._();
+  BusinessWebSocketService._() {
+    if (ApiConfig.isProduction) {
+      SessionService.instance.addListener(_handleSessionChange);
+    }
+  }
+
+  String? _connectionToken;
+
+  void _handleSessionChange() {
+    final token = SessionService.instance.idToken;
+    if (_productionBusinessIds.isEmpty || _connectionToken == token) return;
+    unawaited(disconnect().then((_) => connect()));
+  }
 
   WebSocketChannel? _channel;
+  final _productionBusinessIds = <String>{};
   Timer? _heartbeatTimer;
   Timer? _reconnectTimer;
   bool _isConnected = false;
@@ -51,13 +65,25 @@ class BusinessWebSocketService {
       return;
     }
 
+    final token = ApiConfig.isProduction ? SessionService.instance.idToken : null;
+    if (ApiConfig.isProduction && (token == null || token.isEmpty || _productionBusinessIds.isEmpty)) return;
+
     _isConnecting = true;
+    _connectionToken = token;
     developer.log('🔌 WebSocket: بدء الاتصال بخدمة حالة المطاعم');
 
+    WebSocketChannel? attempt;
     try {
       // إنشاء اتصال WebSocket
       final uri = Uri.parse(_wsEndpoint);
-      _channel = WebSocketChannel.connect(uri);
+      final channel = WebSocketChannel.connect(
+        token == null ? uri : uri.replace(queryParameters: {...uri.queryParameters, 'token': token}),
+      );
+      _channel = attempt = channel;
+      if (token != null) {
+        await channel.ready.timeout(const Duration(seconds: 8));
+        if (_channel != channel) return;
+      }
 
       // إرسال رسالة التعريف
       final authMessage = {
@@ -68,13 +94,13 @@ class BusinessWebSocketService {
         'timestamp': DateTime.now().toIso8601String(),
       };
       
-      _channel!.sink.add(json.encode(authMessage));
+      if (token == null) channel.sink.add(json.encode(authMessage));
 
       // الاستماع للرسائل
-      _channel!.stream.listen(
-        _handleMessage,
-        onDone: _handleDisconnection,
-        onError: _handleError,
+      channel.stream.listen(
+        (message) { if (_channel == channel) _handleMessage(message); },
+        onDone: () { if (_channel == channel) _handleDisconnection(); },
+        onError: (Object error) { if (_channel == channel) _handleError(error); },
       );
 
       _isConnected = true;
@@ -84,14 +110,24 @@ class BusinessWebSocketService {
       
       // بدء heartbeat
       _startHeartbeat();
+      if (token != null) {
+        for (final businessId in _productionBusinessIds) {
+          _sendBusinessSubscription('subscribe_business_status', businessId);
+        }
+      }
       
       developer.log('✅ WebSocket: تم الاتصال بنجاح');
 
     } catch (e) {
+      if (token != null && attempt != null) {
+        if (_channel != attempt) return;
+        _channel = null;
+        unawaited(attempt.sink.close());
+      }
       _isConnecting = false;
       _isConnected = false;
       _connectionStatusController.add(false);
-      developer.log('❌ WebSocket: فشل الاتصال - $e');
+      developer.log('❌ WebSocket: فشل الاتصال - ${e.runtimeType}');
       _scheduleReconnect();
     }
   }
@@ -108,8 +144,9 @@ class BusinessWebSocketService {
     _heartbeatTimer?.cancel();
     _reconnectTimer?.cancel();
     
-    await _channel?.sink.close(status.goingAway);
+    final channel = _channel;
     _channel = null;
+    await channel?.sink.close(status.goingAway);
     
     _connectionStatusController.add(false);
   }
@@ -125,7 +162,10 @@ class BusinessWebSocketService {
       switch (messageType) {
         case 'business_status_update':
         case 'BUSINESS_STATUS_UPDATE':
-          _handleBusinessStatusUpdate(data);
+          final payload = data['data'];
+          _handleBusinessStatusUpdate(
+            payload is Map<String, dynamic> ? payload : data,
+          );
           break;
         
         case 'working_hours_update':
@@ -157,9 +197,10 @@ class BusinessWebSocketService {
   void _handleBusinessStatusUpdate(Map<String, dynamic> data) {
     try {
       final businessId = data['businessId'] as String?;
-      final statusData = data['status'] as Map<String, dynamic>?;
+      final status = data['status'];
+      final statusData = status is Map<String, dynamic> ? status : data;
       
-      if (businessId == null || statusData == null) {
+      if (businessId == null) {
         developer.log('⚠️ WebSocket: بيانات تحديث الحالة ناقصة');
         return;
       }
@@ -258,7 +299,7 @@ class BusinessWebSocketService {
 
   /// معالجة الأخطاء
   void _handleError(error) {
-    developer.log('❌ WebSocket: خطأ في الاتصال - $error');
+    developer.log('❌ WebSocket: خطأ في الاتصال - ${error.runtimeType}');
     _isConnected = false;
     _connectionStatusController.add(false);
     _scheduleReconnect();
@@ -286,6 +327,7 @@ class BusinessWebSocketService {
 
   /// جدولة إعادة الاتصال
   void _scheduleReconnect() {
+    if (ApiConfig.isProduction && _productionBusinessIds.isEmpty) return;
     if (_reconnectAttempts >= _maxReconnectAttempts) {
       developer.log('❌ WebSocket: تم الوصول للحد الأقصى لمحاولات إعادة الاتصال');
       return;
@@ -300,7 +342,20 @@ class BusinessWebSocketService {
   }
 
   /// اشتراك في تحديثات مطعم معين
+  void _sendBusinessSubscription(String action, String businessId) {
+    _channel?.sink.add(json.encode({'action': action, 'businessId': businessId}));
+  }
+
   void subscribeToBusinessStatus(String businessId) {
+    if (ApiConfig.isProduction) {
+      if (!_productionBusinessIds.add(businessId)) return;
+      if (_isConnected) {
+        _sendBusinessSubscription('subscribe_business_status', businessId);
+      } else {
+        unawaited(connect());
+      }
+      return;
+    }
     if (!_isConnected || _channel == null) {
       developer.log('⚠️ WebSocket: لا يوجد اتصال - لا يمكن الاشتراك');
       return;
@@ -322,6 +377,14 @@ class BusinessWebSocketService {
 
   /// إلغاء الاشتراك في تحديثات مطعم معين
   void unsubscribeFromBusinessStatus(String businessId) {
+    if (ApiConfig.isProduction) {
+      if (!_productionBusinessIds.remove(businessId)) return;
+      if (_isConnected) {
+        _sendBusinessSubscription('unsubscribe_business_status', businessId);
+      }
+      if (_productionBusinessIds.isEmpty) unawaited(disconnect());
+      return;
+    }
     if (!_isConnected || _channel == null) {
       return;
     }
@@ -343,6 +406,7 @@ class BusinessWebSocketService {
   /// تنظيف الموارد
   void dispose() {
     developer.log('🗑️ WebSocket: تنظيف الموارد');
+    if (ApiConfig.isProduction) SessionService.instance.removeListener(_handleSessionChange);
     disconnect();
     _businessStatusController.close();
     _connectionStatusController.close();

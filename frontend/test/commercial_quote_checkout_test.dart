@@ -238,6 +238,25 @@ void main() {
     },
     skip: !enabled,
   );
+  test(
+    'retains the private merchant code in preview and order commit',
+    () async {
+      final response = await checkout.confirm({
+        ...content(),
+        'discountId': 'merchant-promotion',
+        'merchantOfferCode': 'WIZZ١۲3',
+      }, approveCommercial: (_) async => true);
+      expect(response.statusCode, 201);
+      expect(posts, hasLength(2));
+      for (final request in posts) {
+        expect(request['discountId'], 'merchant-promotion');
+        expect(request['merchantOfferCode'], 'WIZZ١۲3');
+        expect(request['promoCode'], isNull);
+      }
+    },
+    skip: !enabled,
+  );
+
   test('delivery benefit stays separate from a goods discount', () async {
     await checkout.confirm({
       ...content(),

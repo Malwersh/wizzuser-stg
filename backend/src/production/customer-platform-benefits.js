@@ -57,12 +57,18 @@ function createHandler({db,verify,apiId,tables,readBenefits=list,readCampaigns=d
           Buffer.byteLength(event.body)>64000) return reply(400,'BENEFIT_INVALID');
       try { input=JSON.parse(event.body); } catch { return reply(400,'BENEFIT_INVALID'); }
       const branch = path===validate ? input?.storeId : input?.businessId;
+      const hasMerchantDiscountId = typeof input?.discountId==='string' && discountId.test(input.discountId);
+      const merchantCode = input?.merchantOfferCode;
+      const hasMerchantCode = typeof merchantCode==='string' && merchantCode.length>0 && merchantCode.length<=80;
+      const validMerchantSelection = (input?.discountId==null || hasMerchantDiscountId) &&
+        (merchantCode==null || hasMerchantCode) && (hasMerchantDiscountId || hasMerchantCode);
+      if (path===merchantPreview && merchantCode!=null && !token) return reply(401,'BENEFIT_LOGIN_REQUIRED');
       if (!input || typeof input!=='object' || Array.isArray(input) ||
           !Array.isArray(input.items) || input.items.length>100 || input.items.length===0 ||
           typeof branch!=='string' || !id.test(branch) ||
           [input.storeId,input.businessId].some(value=>value!=null && value!==branch) ||
           (input.addressId!=null && (typeof input.addressId!=='string' || !id.test(input.addressId))) ||
-          (path===merchantPreview && (typeof input.discountId!=='string' || !discountId.test(input.discountId))))
+          (path===merchantPreview && !validMerchantSelection))
         return reply(400,'BENEFIT_INVALID');
     }
     if (!token) {

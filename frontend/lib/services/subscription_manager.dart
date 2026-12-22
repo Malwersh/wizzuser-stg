@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'websocket_service.dart';
+import 'business_websocket_service.dart';
+import '../config/api_config.dart';
 import 'status_polling_service.dart';
 
 /// مدير الاشتراكات الذكي - يحافظ على الاشتراكات النشطة ويمنع الإلغاء غير الضروري
@@ -97,7 +99,18 @@ class SubscriptionManager extends ChangeNotifier {
     debugPrint('🚀 SubscriptionManager: بدء الاشتراك الفعلي للمطعم: $businessId');
     
     try {
-      final stream = _webSocketService.subscribeToBusinessStatus(businessId);
+      final businessSocket = BusinessWebSocketService.instance;
+      final stream = ApiConfig.isProduction
+          ? businessSocket.businessStatusUpdates
+              .where((update) => update.businessId == businessId)
+              .map((update) => <String, dynamic>{
+                    'businessId': businessId,
+                    'status': update.status,
+                    'statusMessage': update.statusMessage,
+                    'canAcceptOrders': update.canAcceptOrders,
+                    'isBusy': update.isBusy,
+                  })
+          : _webSocketService.subscribeToBusinessStatus(businessId);
       
       _businessStreams[businessId] = stream.listen(
         (updateData) {
@@ -139,6 +152,7 @@ class SubscriptionManager extends ChangeNotifier {
         },
       );
       
+      if (ApiConfig.isProduction) businessSocket.subscribeToBusinessStatus(businessId);
       debugPrint('✅ SubscriptionManager: تم بدء الاستماع للمطعم: $businessId');
     } catch (e) {
       debugPrint('❌ SubscriptionManager: خطأ في بدء الاشتراك للمطعم $businessId: $e');
@@ -158,7 +172,11 @@ class SubscriptionManager extends ChangeNotifier {
     _businessControllers.remove(businessId);
     
     // إلغاء الاشتراك من WebSocket
-    _webSocketService.unsubscribeFromBusinessStatus(businessId);
+    if (ApiConfig.isProduction) {
+      BusinessWebSocketService.instance.unsubscribeFromBusinessStatus(businessId);
+    } else {
+      _webSocketService.unsubscribeFromBusinessStatus(businessId);
+    }
   }
 
   /// إنشاء معرف فريد للمشترك

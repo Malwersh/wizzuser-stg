@@ -246,7 +246,6 @@ class OrderService extends ChangeNotifier {
       print('- Items: ${cartItems.length}');
       print('- Delivery Fee: $deliveryFee');
       print('- Validated Address: $validatedFullAddress');
-      print('- Order Data: ${jsonEncode(orderData)}');
 
       // إرسال الطلب للخادم
       final response =
@@ -1023,7 +1022,7 @@ class OrderService extends ChangeNotifier {
             },
             body: jsonEncode({
               'businessId': storeId,
-              'discountId': discountId,
+              if (discountId != null) 'discountId': discountId,
               if (merchantOfferCode != null)
                 'merchantOfferCode': merchantOfferCode,
               if (deliveryBenefitId != null)
@@ -1064,6 +1063,7 @@ class OrderService extends ChangeNotifier {
           'discount':
               (responseData['discountAmount'] as num?)?.toDouble() ?? 0.0,
           'finalTotal': (responseData['finalTotal'] as num?)?.toDouble(),
+          'discountId': responseData['discountId'],
           'lines': responseData['lines'] ?? [],
           'deliveryBenefit': responseData['deliveryBenefit'] == true,
           'deliveryBenefitSavingAmount':
