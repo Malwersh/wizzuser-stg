@@ -5,13 +5,18 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/address_model.dart';
 import '../services/address_service.dart';
+import 'add_address_screen.dart';
 
 class AddressSelectionScreen extends StatefulWidget {
   final DetailedAddress? currentAddress;
+  final String? regionId;
+  final bool savedOnly;
 
   const AddressSelectionScreen({
     super.key,
     this.currentAddress,
+    this.regionId,
+    this.savedOnly=false,
   });
 
   @override
@@ -40,10 +45,11 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
       await _addressService.fetchAddresses();
       
       // If no address is selected but there's a default address, select it
-      if (_selectedAddress == null && _addressService.defaultAddress != null) {
+      if (_selectedAddress == null && _addressService.defaultAddress != null && (widget.regionId==null||_addressService.defaultAddress!.regionId==widget.regionId)) {
         _selectedAddress = _addressService.defaultAddress;
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('خطأ في تحميل العناوين: $e'),
@@ -99,7 +105,7 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
                 },
               ),
         floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => _showAddAddressDialog(),
+          onPressed: _addAddress,
           backgroundColor: AppColors.primary,
           foregroundColor: AppColors.secondary,
           icon: const Icon(Icons.add),
@@ -131,7 +137,7 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
   }
 
   Widget _buildAddressList(EnhancedAddressService addressService) {
-    final addresses = addressService.detailedAddresses;
+    final addresses = addressService.detailedAddresses.where((a)=>widget.regionId==null||a.regionId==widget.regionId).toList();
 
     if (addresses.isEmpty) {
       return _buildEmptyState();
@@ -139,13 +145,13 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
 
     return ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: addresses.length + 1, // +1 for current location option
+      itemCount: addresses.length + (widget.savedOnly?0:1), // +1 for current location option
       itemBuilder: (context, index) {
-        if (index == 0) {
+        if (!widget.savedOnly && index == 0) {
           return _buildCurrentLocationTile();
         }
         
-        final address = addresses[index - 1];
+        final address = addresses[index - (widget.savedOnly?0:1)];
         return _buildAddressTile(address);
       },
     );
@@ -180,7 +186,7 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
           ),
           const SizedBox(height: 24),
           ElevatedButton.icon(
-            onPressed: () => _showAddAddressDialog(),
+            onPressed: _addAddress,
             icon: const Icon(Icons.add),
             label: const Text('إضافة عنوان جديد'),
             style: ElevatedButton.styleFrom(
@@ -219,54 +225,69 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
               ),
             ],
           ),
-          child: ListTile(
-            contentPadding: const EdgeInsets.all(16),
-            leading: Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: const Icon(
-                Icons.my_location,
-                color: AppColors.primary,
-                size: 24,
-              ),
-            ),
-            title: const Text(
-              'الموقع الحالي',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: Colors.black87,
-              ),
-            ),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 4),
-                Text(
-                  currentLocation?.fullAddress ?? 'جاري تحديد الموقع...',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.grey[600],
-                  ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: ListTile(
+              contentPadding: const EdgeInsets.all(16),
+              leading: Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(24),
                 ),
-                if (addressService.isLoadingLocation) ...[
-                  const SizedBox(height: 8),
-                  const LinearProgressIndicator(
-                    valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+                child: const Icon(
+                  Icons.my_location,
+                  color: AppColors.primary,
+                  size: 24,
+                ),
+              ),
+              title: const Text(
+                'الموقع الحالي',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.black87,
+                ),
+              ),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 4),
+                  Text(
+                    currentLocation?.fullAddress ?? 'جاري تحديد الموقع...',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.grey[600],
+                    ),
                   ),
+                  if (addressService.isLoadingLocation) ...[
+                    const SizedBox(height: 8),
+                    const LinearProgressIndicator(
+                      valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+                    ),
+                  ],
                 ],
-              ],
-            ),
-            trailing: Radio<bool>(
-              value: true,
-              groupValue: isSelected,
-              onChanged: addressService.isLoadingLocation 
+              ),
+              trailing: Radio<bool>(
+                value: true,
+                groupValue: isSelected,
+                onChanged: addressService.isLoadingLocation 
+                    ? null 
+                    : (value) {
+                        if (currentLocation != null) {
+                          setState(() {
+                            _selectedAddress = currentLocation;
+                          });
+                        } else {
+                          _requestCurrentLocation();
+                        }
+                      },
+                activeColor: AppColors.primary,
+              ),
+              onTap: addressService.isLoadingLocation 
                   ? null 
-                  : (value) {
+                  : () {
                       if (currentLocation != null) {
                         setState(() {
                           _selectedAddress = currentLocation;
@@ -275,19 +296,7 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
                         _requestCurrentLocation();
                       }
                     },
-              activeColor: AppColors.primary,
             ),
-            onTap: addressService.isLoadingLocation 
-                ? null 
-                : () {
-                    if (currentLocation != null) {
-                      setState(() {
-                        _selectedAddress = currentLocation;
-                      });
-                    } else {
-                      _requestCurrentLocation();
-                    }
-                  },
           ),
         );
       },
@@ -316,93 +325,96 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
           ),
         ],
       ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.all(16),
-        leading: Container(
-          width: 48,
-          height: 48,
-          decoration: BoxDecoration(
-            color: _getAddressTypeColor(address.addressType).withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: Icon(
-            _getAddressTypeIcon(address.addressType),
-            color: _getAddressTypeColor(address.addressType),
-            size: 24,
-          ),
-        ),
-        title: Row(
-          children: [
-            Text(
-              address.name,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: Colors.black87,
-              ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          contentPadding: const EdgeInsets.all(16),
+          leading: Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: _getAddressTypeColor(address.addressType).withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(24),
             ),
-            if (address.isDefault) ...[
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.green.withValues(alpha: 0.1),
-                  border: Border.all(color: Colors.green.withValues(alpha: 0.3)),
-                  borderRadius: BorderRadius.circular(12),
+            child: Icon(
+              _getAddressTypeIcon(address.addressType),
+              color: _getAddressTypeColor(address.addressType),
+              size: 24,
+            ),
+          ),
+          title: Row(
+            children: [
+              Text(
+                address.name,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.black87,
                 ),
-                child: const Text(
-                  'افتراضي',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.green,
+              ),
+              if (address.isDefault) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.green.withValues(alpha: 0.1),
+                    border: Border.all(color: Colors.green.withValues(alpha: 0.3)),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Text(
+                    'افتراضي',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.green,
+                    ),
                   ),
                 ),
-              ),
+              ],
             ],
-          ],
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 4),
-            Text(
-              address.fullAddress,
-              style: TextStyle(
-                fontSize: 14,
-                color: Colors.grey[600],
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            if (address.landmark.isNotEmpty) ...[
+          ),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               const SizedBox(height: 4),
               Text(
-                'قرب ${address.landmark}',
+                address.fullAddress,
                 style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey[500],
-                  fontStyle: FontStyle.italic,
+                  fontSize: 14,
+                  color: Colors.grey[600],
                 ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
+              if (address.landmark.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'قرب ${address.landmark}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.grey[500],
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ],
             ],
-          ],
-        ),
-        trailing: Radio<String>(
-          value: address.id,
-          groupValue: _selectedAddress?.id,
-          onChanged: (value) {
+          ),
+          trailing: Radio<String>(
+            value: address.id,
+            groupValue: _selectedAddress?.id,
+            onChanged: (value) {
+              setState(() {
+                _selectedAddress = address;
+              });
+            },
+            activeColor: AppColors.primary,
+          ),
+          onTap: () {
             setState(() {
               _selectedAddress = address;
             });
           },
-          activeColor: AppColors.primary,
         ),
-        onTap: () {
-          setState(() {
-            _selectedAddress = address;
-          });
-        },
       ),
     );
   }
@@ -423,13 +435,21 @@ class _AddressSelectionScreenState extends State<AddressSelectionScreen> {
     }
   }
 
-  void _showAddAddressDialog() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('ميزة إضافة عنوان جديد ستكون متاحة قريباً'),
-        backgroundColor: AppColors.primary,
-      ),
+  Future<void> _addAddress() async {
+    final address = await Navigator.push<DetailedAddress>(
+      context,
+      MaterialPageRoute(builder: (_) => const AddAddressScreen()),
     );
+    if (!mounted || address == null) return;
+    await _loadAddresses();
+    if (!mounted) return;
+    if (widget.regionId != null && address.regionId != widget.regionId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('حُفظ العنوان في منطقة توصيل أخرى.')),
+      );
+      return;
+    }
+    setState(() => _selectedAddress = address);
   }
 
   Color _getAddressTypeColor(String addressType) {
