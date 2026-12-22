@@ -49,6 +49,22 @@ void validateCommercialCheckoutAmounts(Map proposal, int quotedFeeMinor) {
     }
   }
   BigInt amount(String key) => BigInt.from(proposal[key]['minorAmount'] as int);
+  if (proposal.containsKey('merchantGift')) {
+    final gift = proposal['merchantGift'];
+    if (gift is! Map ||
+        gift['benefitKind'] != 'MERCHANT_GIFT' ||
+        gift['itemId'] is! String ||
+        gift['lineId'] != 'GIFT#${gift['itemId']}' ||
+        gift['quantity'] != 1 ||
+        gift['unitPrice'] != 0 ||
+        gift['netMinor'] != 0 ||
+        gift['referenceMinor'] is! int ||
+        gift['referenceMinor'] <= 0 ||
+        gift['referenceMinor'] % 1000 != 0 ||
+        amount('discount') != BigInt.zero) {
+      throw const FormatException('INVALID_MERCHANT_GIFT');
+    }
+  }
   final tip =
       proposal.containsKey('driverTip') ? amount('driverTip') : BigInt.zero;
   if ((funded
@@ -72,7 +88,8 @@ void validateCommercialCheckoutAmounts(Map proposal, int quotedFeeMinor) {
 
 class InvoicePreviewUnavailable extends StateError {
   final String? code;
-  InvoicePreviewUnavailable(this.code)
+  final int? statusCode;
+  InvoicePreviewUnavailable(this.code, {this.statusCode})
     : super(
         code != null && RegExp(r'^[A-Z0-9_]{2,80}$').hasMatch(code)
             ? 'تعذر تحديث الفاتورة الآن. رمز الخدمة $code'
@@ -446,6 +463,7 @@ class DeliveryQuoteCheckout extends ChangeNotifier {
     if (response.statusCode != 200)
       throw InvoicePreviewUnavailable(
         data is Map && data['code'] is String ? data['code'] : null,
+        statusCode: response.statusCode,
       );
     if (response.statusCode != 200 ||
         data is! Map ||
@@ -577,6 +595,9 @@ class DeliveryQuoteCheckout extends ChangeNotifier {
             (k) =>
                 (a[k] as Map?)?['minorAmount'] ==
                 (b[k] as Map?)?['minorAmount'],
+          ) && const ['lineId', 'name', 'referenceMinor', 'quantity'].every(
+            (key) => (a['merchantGift'] as Map?)?[key] ==
+                (b['merchantGift'] as Map?)?[key],
           );
           for (var round = 0; round < 3; round++) {
             final usePrepared =
@@ -785,6 +806,8 @@ class DeliveryQuoteCheckout extends ChangeNotifier {
                 'QUOTE_CONSUMED',
                 'QUOTE_REQUEST_CONFLICT',
                 'INVALID_QUOTE_ORDER',
+                'INVALID_SCHEDULED_DELIVERY',
+                'SCHEDULED_DELIVERY_UNAVAILABLE',
                 'QUOTE_NOT_ENABLED',
                 'CART_PRICE_CHANGED',
                 'INSUFFICIENT_STOCK',

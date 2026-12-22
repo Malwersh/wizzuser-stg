@@ -16,6 +16,35 @@ void main() {
     'driverTip': money(750000),
     'customerTotal': money(6499000),
   };
+  test('gift reference is informational and cannot change payment', () {
+    const gift = {
+      'benefitKind': 'MERCHANT_GIFT',
+      'itemId': 'drink',
+      'lineId': 'GIFT#drink',
+      'quantity': 1,
+      'unitPrice': 0,
+      'netMinor': 0,
+      'referenceMinor': 2500000,
+    };
+    final invoice = {
+      ...preview(),
+      'discount': money(0),
+      'customerTotal': money(7499000),
+      'merchantGift': gift,
+    };
+    validateCommercialCheckoutAmounts(invoice, 2750000);
+    for (final patch in [
+      {'merchantGift': {...gift, 'unitPrice': 2500000}},
+      {'merchantGift': {...gift, 'quantity': 2}},
+      {'discount': money(1000000), 'customerTotal': money(6499000)},
+      {'customerTotal': money(4999000)},
+    ]) {
+      expect(
+        () => validateCommercialCheckoutAmounts({...invoice, ...patch}, 2750000),
+        throwsFormatException,
+      );
+    }
+  });
   test(
     'store delivery agreement accepts a bound fixed tariff and rejects malformed terms',
     () {

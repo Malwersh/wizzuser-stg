@@ -7,6 +7,7 @@ Future<bool> confirmOfferReplacement(
   required String title,
   required int currentTotalMinor,
   required int replacementTotalMinor,
+  bool replacesDelivery = true,
 }) async =>
     await showModalBottomSheet<bool>(
       context: context,
@@ -32,8 +33,10 @@ Future<bool> confirmOfferReplacement(
                     size: 32,
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    'استبدال خصم التوصيل؟',
+                  Text(
+                    replacesDelivery
+                        ? 'استبدال خصم التوصيل؟'
+                        : 'عرض أوفر لطلبك',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 20,
@@ -43,7 +46,9 @@ Future<bool> confirmOfferReplacement(
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'عرض «$title» يحلّ محل خصم التوصيل الحالي؛ لا يُجمعان في هذا الاختيار.',
+                    replacesDelivery
+                        ? 'عرض «$title» يحلّ محل خصم التوصيل الحالي؛ لا يُجمعان في هذا الاختيار.'
+                        : 'عرض «$title» متاح لهذه السلة. يمكنك استخدامه أو إبقاء اختيارك الحالي.',
                     style: const TextStyle(
                       height: 1.6,
                       color: AppColors.secondaryDark,
@@ -60,8 +65,12 @@ Future<bool> confirmOfferReplacement(
                       children: [
                         Row(
                           children: [
-                            const Expanded(
-                              child: Text('الإجمالي بخصم التوصيل'),
+                            Expanded(
+                              child: Text(
+                                replacesDelivery
+                                    ? 'الإجمالي بخصم التوصيل'
+                                    : 'الإجمالي باختيارك الحالي',
+                              ),
                             ),
                             Text(basketMoney(currentTotalMinor / 1000)),
                           ],
@@ -103,8 +112,10 @@ Future<bool> confirmOfferReplacement(
                   ),
                   TextButton(
                     onPressed: () => Navigator.pop(context, false),
-                    child: const Text(
-                      'الاحتفاظ بخصم التوصيل',
+                    child: Text(
+                      replacesDelivery
+                          ? 'الاحتفاظ بخصم التوصيل'
+                          : 'الاحتفاظ باختياري',
                       style: TextStyle(color: AppColors.secondaryDark),
                     ),
                   ),

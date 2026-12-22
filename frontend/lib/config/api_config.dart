@@ -32,6 +32,8 @@ class ApiConfig {
   static const bool generalStagingFinance = environment == 'staging' &&
       bool.fromEnvironment('FINANCE_GENERAL_RELEASE_ENABLED', defaultValue: true);
   static const bool commercialPricingEnabled = bool.fromEnvironment('COMMERCIAL_PRICING_ENABLED', defaultValue: generalStagingFinance);
+  static const bool scheduledDeliveryEnabled = environment == 'staging' &&
+      bool.fromEnvironment('SCHEDULED_DELIVERY_ENABLED');
   static const bool deliveryQuotesEnabled = bool.fromEnvironment('DELIVERY_QUOTES_ENABLED', defaultValue: generalStagingFinance);
 
   // 📡 API Endpoints

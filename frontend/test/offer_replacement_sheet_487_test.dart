@@ -4,6 +4,7 @@ import 'package:foodapp_user/widgets/offer_replacement_sheet.dart';
 
 void main() {
   for (final accept in [false, true]) {
+    final replacesDelivery = !accept;
     testWidgets(
       'comparison requires explicit ${accept ? 'replacement' : 'keep'} choice',
       (t) async {
@@ -19,7 +20,9 @@ void main() {
                           c,
                           title: 'عرض',
                           currentTotalMinor: 13500000,
-                          replacementTotalMinor: 14000000,
+                          replacementTotalMinor:
+                              replacesDelivery ? 14000000 : 12500000,
+                          replacesDelivery: replacesDelivery,
                         );
                       },
                       child: const Text('open'),
@@ -32,6 +35,12 @@ void main() {
         await t.pumpAndSettle();
         expect(
           find.text('الإجمالي سيزيد عند اختيار هذا العرض.'),
+          replacesDelivery ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.text(
+            replacesDelivery ? 'استبدال خصم التوصيل؟' : 'عرض أوفر لطلبك',
+          ),
           findsOneWidget,
         );
         expect(result, isNull);

@@ -7,10 +7,13 @@ function resolver(row, {environment='staging', expectedTable}={}) {
  class GetCommand {constructor(input){this.input=input;}}
  const module={exports:{}};
  const modules={
+  'node:util':require('node:util'),
   '@aws-sdk/lib-dynamodb':{GetCommand},
   './discount-engine':engine,
+  './buy-get-benefit':require('../src/functions/shared/buy-get-benefit'),
   './campaign-version':require('../src/functions/shared/campaign-version'),
   './offer-eligibility':{eligibility:async()=>({})},
+  '../create-order/quote-runtime/orderGoodsPricing':require('../src/functions/create-order/quote-runtime/orderGoodsPricing'),
   '../create-order/quote-runtime/checkoutTables':require('../src/functions/create-order/quote-runtime/checkoutTables'),
  };
  vm.runInNewContext(fs.readFileSync(require.resolve('../src/functions/shared/discount-reservation'),'utf8'),{

@@ -12,9 +12,10 @@ const {deliveryPromotionCustomerFacts}=require('./quote-runtime/deliveryPromotio
 const {createStagingCommercialSource} = require('./quote-runtime/orderCommercialSource');
 const {createFinanceRollout}=require('./quote-runtime/financeRollout');
 const {moneyFromMinor} = require('./quote-runtime/money');
+const {commercialPreview,requireCommercialConsent} = require('./commercial-review');
 const {createStagingOrderGoodsPricing} = require('./quote-runtime/orderGoodsPricing');
-const {reserveStoreOrderNumber}=require('./store-order-number');
 const {checkoutTables}=require('./quote-runtime/checkoutTables');
+const {reserveStoreOrderNumber}=require('./store-order-number');
 
 const CENTRAL_NOTIFICATIONS_BASE_URL = String(process.env.CENTRAL_NOTIFICATIONS_BASE_URL || '').trim();
 const CENTRAL_NOTIFICATIONS_INTERNAL_KEY = String(process.env.CENTRAL_NOTIFICATIONS_INTERNAL_KEY || '').trim();
@@ -362,6 +363,16 @@ async function handleOrder321(event, pointDb=null) {
             body = event.body;
         }
 
+        const hasScheduledDelivery = body?.scheduled === true ||
+            body?.scheduledAt != null || body?.scheduledDate != null;
+        let scheduledDelivery;
+        if (hasScheduledDelivery) {
+            if (production || process.env.SCHEDULED_DELIVERY_ENABLED !== 'true') {
+                throw Object.assign(Error('SCHEDULED_DELIVERY_UNAVAILABLE'), {statusCode:400});
+            }
+            scheduledDelivery = require('./scheduled-delivery').parse(body);
+        }
+
         // Support both 'items' and 'cartItems' for backward compatibility
         if (body.cartItems && !body.items) {
             body.items = body.cartItems;
@@ -421,7 +432,7 @@ async function handleOrder321(event, pointDb=null) {
         if (!['OFF', 'REQUIRED'].includes(quoteMode)) throw Object.assign(Error('QUOTE_NOT_CONFIGURED'), {statusCode: 503});
         if (quoteMode === 'OFF' && body.quoteId !== undefined) throw Object.assign(Error('QUOTE_NOT_ENABLED'), {statusCode: 409});
         const commercialMode = process.env.COMMERCIAL_PRICING_MODE || 'OFF';
-        if ((commercialMode==='REQUIRED'||body.discountId||body.promoCode||body.platformDiscountId) &&
+        if ((commercialMode==='REQUIRED'||body.discountId||body.merchantOfferCode!=null||body.promoCode||body.platformDiscountId) &&
             require('../shared/discount-contract').hasDiscountCustomizations(body.items))
             throw Object.assign(Error('UNSUPPORTED_DISCOUNT_ITEMS'),{statusCode:409});
         if (!['OFF','REQUIRED'].includes(commercialMode) || (commercialMode==='REQUIRED' && quoteMode!=='REQUIRED'))
@@ -453,6 +464,8 @@ async function handleOrder321(event, pointDb=null) {
             // Replay precedes the active-order query, which would otherwise reject this same persisted order.
             if (quotedOrder.replayedOrder) return quotedResponse(quotedOrder.replayedOrder, true);
         }
+
+        if (scheduledDelivery) require('./scheduled-delivery').checkWindow(scheduledDelivery, Date.now());
 
         // CRITICAL BUSINESS RULE: Check for active orders
         // Don't allow creating a new order if user has an active (incomplete) order
@@ -584,7 +597,7 @@ async function handleOrder321(event, pointDb=null) {
         const tip = Math.round((body.tip || 0) * 1000);
         const rounding = Math.round((body.rounding || 0) * 1000);
 
-        const {orderOperation,catalogItems} = require('../shared/offer-eligibility');
+        const {orderOperation,catalogItems,merchantOfferRegions} = require('../shared/offer-eligibility');
         const accountOrder = await orderOperation(currentOffers.customer);
         let discountOperations = [
             ...(currentOffers.guarded.condition ? [currentOffers.guarded.condition] : []),
@@ -593,7 +606,9 @@ async function handleOrder321(event, pointDb=null) {
         ];
         let discountItems = [];
         let pricedOptionLines = [];
-        if (body.discountId || body.promoCode || body.platformDiscountId || body.deliveryBenefitId || minimumPolicy.minimumOrderIqd(minimumBranch)!==null ||
+        let allocationFingerprint;
+        let pricedGoods;
+        if (body.discountId || body.merchantOfferCode!=null || body.promoCode || body.platformDiscountId || body.deliveryBenefitId || minimumPolicy.minimumOrderIqd(minimumBranch)!==null ||
             (commercialMode!=='REQUIRED' && processedItems.some(item => item.selectedOptions))) {
             if (require('../shared/discount-contract').hasDiscountCustomizations(body.items)) throw Object.assign(Error('UNSUPPORTED_DISCOUNT_ITEMS'),{statusCode:409});
             const catalog = await createStagingOrderGoodsPricing({db:dynamoDb}).price({branchId:body.storeId,
@@ -605,15 +620,21 @@ async function handleOrder321(event, pointDb=null) {
             catalog.lines.forEach((line,n)=>{if(line.lineId)processedItems[n].lineId=line.lineId;});
             pricedOptionLines = catalog.lines;
             discountItems = catalogItems(catalog);
+            if (commercialMode === 'REQUIRED' && process.env.OFFER_UNIT_ALLOCATION_ENABLED === 'true') {
+                allocationFingerprint = catalog.fingerprint;
+                pricedGoods = catalog;
+            }
             discountOperations.push(...catalog.conditions);
         }
         const resolvedDiscount = await resolveDiscount({db:dynamoDb,branchId:body.storeId,discountId:body.discountId,
-            promoCode:body.promoCode,platformDiscountId:body.platformDiscountId,subtotal:goodsSubtotal,
-            items:discountItems,deliveryFee,orderId,preview:body.action==='preview_commercial',...currentOffers});
+            merchantOfferCode:body.merchantOfferCode,promoCode:body.promoCode,platformDiscountId:body.platformDiscountId,subtotal:goodsSubtotal,
+            items:discountItems,deliveryFee,orderId,preview:body.action==='preview_commercial',...currentOffers,allocationFingerprint,pricedGoods,
+            merchantRegionIds: merchantOfferRegions(currentOffers.regionIds, quotedOrder?.destinationRegionId)});
         discountOperations.push(...resolvedDiscount.operations,
             ...(body.action === 'preview_commercial' ? [] : await require('../shared/offer-attribution').attribution(dynamoDb,body.offerSlideId,resolvedDiscount.snapshot)));
         if(body.deliveryBenefitId&&resolvedDiscount.platformDeliveryBenefit)throw Object.assign(Error('BENEFIT_STACKING_DENIED'),{statusCode:409});
         const selectedDeliveryBenefit=body.deliveryBenefitId?await require('../shared/platform-benefits').loadDelivery(dynamoDb,body.deliveryBenefitId,currentOffers):resolvedDiscount.platformDeliveryBenefit;
+        if(selectedDeliveryBenefit&&resolvedDiscount.merchantGift)throw Object.assign(Error('BENEFIT_STACKING_DENIED'),{statusCode:409});
         if(selectedDeliveryBenefit&&resolvedDiscount.snapshot)require('../shared/platform-benefits').assertStacking(resolvedDiscount.campaign,selectedDeliveryBenefit.campaign);
         const discountFils = resolvedDiscount.amount;
         if (resolvedDiscount.snapshot && body.action !== 'preview_commercial' &&
@@ -631,7 +652,7 @@ async function handleOrder321(event, pointDb=null) {
             const pricingDb=pricingReads?.db??dynamoDb;
             // Commercial agreements are base terms, not stackable promotional benefits.
             const agreementAwareSelection=deliveryPromotionMode==='REQUIRED'?createStagingDeliveryPromotionSelection({db:pricingDb,lifecycleReadMode:'CONDITION_CHECK',previewOnly:body.action==='preview_commercial',
-                agreementsOnly:!!selectedDeliveryBenefit||!!(resolvedDiscount.benefitReceipt&&!resolvedDiscount.campaign.benefit.allowGoodsStacking),
+                agreementsOnly:!!selectedDeliveryBenefit||!!resolvedDiscount.merchantGift||!!(resolvedDiscount.benefitReceipt&&!resolvedDiscount.campaign.benefit.allowGoodsStacking),
                 pricingRequest:quotedOrder.deliveryPromotionPricingRequest(),
                 customerFacts:()=>deliveryPromotionCustomerFacts(currentOffers,accountOrder)}):undefined;
             const deliveryPromotion=selectedDeliveryBenefit?require('../shared/platform-benefits').deliverySelection(pricingDb,selectedDeliveryBenefit,quotedOrder.deliveryPromotionPricingRequest(),body.action==='preview_commercial',agreementAwareSelection):agreementAwareSelection;
@@ -639,24 +660,31 @@ async function handleOrder321(event, pointDb=null) {
                 items:body.items.map(require('../shared/discount-contract').discountGoodsSelection),
                 quote:{createdAt:quotedOrder.createdAt,expiresAt:quotedOrder.expiresAt,deliveryFeeMinor:deliveryFee,
                     origin:quotedOrder.origin,destination:quotedOrder.destination,destinationRegionId:quotedOrder.destinationRegionId},
-                discount:resolvedDiscount.snapshot?{snapshot:resolvedDiscount.snapshot,campaign:resolvedDiscount.campaign}:null,
+                discount:resolvedDiscount.snapshot?{snapshot:resolvedDiscount.snapshot,campaign:resolvedDiscount.campaign,
+                    ...(resolvedDiscount.allocation?{allocation:resolvedDiscount.allocation}:{})}:null,
                 tip:moneyFromMinor(tip)});
-            if(commercial.calculation.allocationInput.goodsGross.minorAmount!==goodsSubtotal || commercial.goodsLines.some((l,n)=>processedItems[n]?.itemId!==l.productId || processedItems[n]?.unitPrice!==l.unitPrice.minorAmount))
+            if (resolvedDiscount.snapshot?.campaignGroupId && !commercial.funding.campaignBudget) {
+                throw Object.assign(Error('GOODS_CAMPAIGN_BUDGET_UNAVAILABLE'), {statusCode:409});
+            }
+            const giftReference = commercial.merchantGift?.line.referenceMinor ?? 0;
+            if (giftReference !== (resolvedDiscount.merchantGift?.referenceMinor ?? 0) ||
+                commercial.calculation.allocationInput.goodsGross.minorAmount-giftReference!==goodsSubtotal ||
+                commercial.goodsLines.some((l,n)=>processedItems[n]?.itemId!==l.productId || processedItems[n]?.unitPrice!==l.unitPrice.minorAmount))
                 throw Object.assign(Error('CART_PRICE_CHANGED'),{statusCode:409});
             pricedOptionLines = commercial.goodsLines;
-            commercial.goodsLines.forEach((line,n)=>{if(line.lineId)processedItems[n].lineId=line.lineId;});
+            commercial.goodsLines.forEach((line,n)=>{
+                if(line.lineId || commercial.goodsDiscountAllocation) processedItems[n].lineId = line.lineId ?? line.productId;
+            });
             deliveryFee=commercial.calculation.allocationInput.customerDeliveryFee.minorAmount;
             // Legacy compatibility only. A published cash policy supplies the audited
             // effective service fee; disabled policy deliberately keeps exact totals.
             if(!commercial.cashRounding && commercial.calculation.customerTotal.minorAmount % 250000 !== 0)
                 throw Object.assign(Error('CASH_TOTAL_DENOMINATION_UNSUPPORTED'),{statusCode:409});
             if(body.action==='preview_commercial') return {statusCode:200,headers,body:JSON.stringify({success:true,
-                commercial:{schemaVersion:commercial.deliveryFunding?(commercial.deliveryAgreement?3:2):1,...(commercial.deliveryAgreement?{deliveryAgreement:commercial.deliveryAgreement}:{}),...(commercial.deliveryFunding?{referenceDeliveryFee:moneyFromMinor(quotedOrder.deliveryFeeMinor)}:{}),quoteId:body.quoteId,requestId:body.idempotencyKey,digest:commercial.digest,expiresAt:commercial.expiresAt,
-                    customerTotal:commercial.calculation.customerTotal,goodsGross:commercial.calculation.allocationInput.goodsGross,
-                    serviceFee:commercial.calculation.serviceFee.amount,discount:moneyFromMinor(discountFils),deliveryFee:moneyFromMinor(deliveryFee),driverTip:moneyFromMinor(tip)}})};
-            if(body.commercialConsent?.digest!==commercial.digest ||
-                body.commercialConsent?.customerTotalMinor!==commercial.calculation.customerTotal.minorAmount)
-                throw Object.assign(Error('COMMERCIAL_CONSENT_REQUIRED'),{statusCode:409});
+                commercial:commercialPreview(commercial,{quoteId:body.quoteId,requestId:body.idempotencyKey,
+                    referenceDeliveryFee:quotedOrder.deliveryFeeMinor,goodsSubtotal,discount:discountFils,deliveryFee,tip,
+                    discountLines:resolvedDiscount.lines})})};
+            requireCommercialConsent(commercial,body.commercialConsent);
             serviceFee=commercial.calculation.serviceFee.amount.minorAmount;
             total=commercial.calculation.customerTotal.minorAmount;
             discountOperations.push(...commercial.operations,commercial.branchCondition);
@@ -882,10 +910,12 @@ async function handleOrder321(event, pointDb=null) {
             deliveryProvider: body.deliveryProvider || 'platform',
             
             // Cart Snapshot (ه)
-            items: processedItems.map((item, index) => {
-                const optionSummary = pricedOptionLines[index]?.optionSummary;
-                return optionSummary?.length ? {...item, optionSummary} : item;
-            }),
+            items: [...processedItems.map((item, index) => {
+                const priced = pricedOptionLines[index];
+                if (!priced?.optionSummary?.length) return item;
+                return {...item, optionSummary: priced.optionSummary,
+                    ...(priced.optionPrices?.length ? {optionPrices: priced.optionPrices} : {})};
+            }), ...(commercial?.merchantGift ? [commercial.merchantGift.line] : [])],
             
             // Pricing - Complete Schema (و)
             pricing: {
@@ -912,7 +942,8 @@ async function handleOrder321(event, pointDb=null) {
                 customerReserved: resolvedDiscount.operations.some(op => op.Put?.TableName === tables.journey && op.Put.Item.sk?.startsWith('OFFER#')),
                 campaign: resolvedDiscount.snapshot && !resolvedDiscount.benefitReceipt ? {
                     id: resolvedDiscount.snapshot.discountId, source: resolvedDiscount.snapshot.source,
-                    createdAt: resolvedDiscount.campaign.createdAt ?? resolvedDiscount.campaign.created_at ?? null
+                    createdAt: resolvedDiscount.campaign.createdAt ?? resolvedDiscount.campaign.created_at ?? null,
+                    ...(resolvedDiscount.snapshot.campaignGroupId ? {groupId: resolvedDiscount.snapshot.campaignGroupId} : {})
                 } : null
             },
             offerSlideId: body.offerSlideId || null,
@@ -947,8 +978,8 @@ async function handleOrder321(event, pointDb=null) {
             dispatchCostIQD: null,
             
             // Scheduling (ط)
-            scheduled: body.scheduled || false,
-            scheduledDate: body.scheduledDate || null,
+            scheduled: scheduledDelivery != null,
+            scheduledDate: scheduledDelivery?.date ?? null,
             
             // GSI Helper Fields (ي)
             userId_gsi: userIdForGSI, // For GSI_User - use guestToken for guests, userId for registered users
@@ -968,19 +999,9 @@ async function handleOrder321(event, pointDb=null) {
             tax_legacy: Math.round(tax / 1000)
         };
 
-        // Add scheduledDate_gsi and scheduledAt only for scheduled orders (sparse index)
-        if (body.scheduledDate && body.scheduledDate.trim() !== '') {
-            order.scheduledDate_gsi = body.scheduledDate;
-            console.log('✅ Added scheduledDate_gsi for scheduled order:', body.scheduledDate);
-        } else {
-            console.log('✅ Omitting scheduledDate_gsi for non-scheduled order (sparse index)');
-        }
-
-        if (body.scheduledAt && body.scheduledAt.trim() !== '') {
-            order.scheduledAt = body.scheduledAt;
-            console.log('✅ Added scheduledAt for scheduled order:', body.scheduledAt);
-        } else {
-            console.log('✅ Omitting scheduledAt for non-scheduled order (sparse index)');
+        if (scheduledDelivery) {
+            order.scheduledAt = scheduledDelivery.at;
+            order.scheduledDate_gsi = scheduledDelivery.date;
         }
 
         if (quotedOrder) {
@@ -998,10 +1019,12 @@ async function handleOrder321(event, pointDb=null) {
             order.financialSnapshot=commercial.financialSnapshot;
             if(commercial.settlementModel==='FULL_CASH_AT_DELIVERY_V1')order.exceptionPolicy=require('./quote-runtime/orderExceptionPolicy').createOrderExceptionPolicy(order.createdAt);
             order.commercialPricing={schemaVersion:commercial.schemaVersion,...(commercial.cashRounding?{cashRounding:commercial.cashRounding}:{}),...(commercial.deliveryAgreement?{deliveryAgreement:commercial.deliveryAgreement}:{}),...(commercial.deliveryCashRounding?{deliveryCashRounding:commercial.deliveryCashRounding}:{}),...(commercial.deliveryFunding?{deliveryFunding:commercial.deliveryFunding}:{}),digest:commercial.digest,agreement:commercial.agreement,
-                calculation:commercial.calculation,funding:{...commercial.funding,state:commercial.settlementModel==='FULL_CASH_AT_DELIVERY_V1'?'BUDGET_COMMITTED_WITH_ORDER':commercial.funding.holdId?'RESERVED_WITH_ORDER':'NOT_REQUIRED'}};
+                ...(commercial.merchantGift?{merchantGift:commercial.merchantGift}:{}),
+                calculation:commercial.calculation,funding:{...commercial.funding,state:commercial.settlementModel==='FULL_CASH_AT_DELIVERY_V1'?'BUDGET_COMMITTED_WITH_ORDER':commercial.funding.holdId?'RESERVED_WITH_ORDER':'NOT_REQUIRED'},
+                ...(commercial.goodsDiscountAllocation ? {goodsDiscountAllocation:commercial.goodsDiscountAllocation} : {})};
         }
 
-        const receptionEnabled=process.env.MERCHANT_RESPONSE_MODE==='REQUIRED'&&!order.scheduled&&!order.scheduledAt;
+        const receptionEnabled=process.env.MERCHANT_RESPONSE_MODE==='REQUIRED';
         if(receptionEnabled){
             if(!merchantResponseBranch)throw Object.assign(Error('MERCHANT_RESPONSE_POLICY_UNAVAILABLE'),{statusCode:503});
             if(merchantResponseBranch.ordersPausedUntil&&Date.parse(merchantResponseBranch.ordersPausedUntil)>Date.now())throw Object.assign(Error('BUSINESS_TEMPORARILY_PAUSED'),{statusCode:409});
@@ -1146,7 +1169,8 @@ async function handleOrder321(event, pointDb=null) {
                 message: error.message,
                 errorName: error.name,
                 ...(error instanceof QuoteOrderError ? {code: error.code} :
-                    ['INSUFFICIENT_STOCK','GOODS_UNAVAILABLE','DELIVERY_POLICY_UNAVAILABLE','DELIVERY_POLICY_AUTHORITY_REVOKED','DELIVERY_POLICY_HISTORY_MISMATCH','PLATFORM_GOODS_EXPOSURE_LIMIT_REQUIRED','BENEFIT_EXHAUSTED', 'BENEFIT_EXPIRED', 'BENEFIT_PAUSED', 'BENEFIT_NOT_ELIGIBLE', 'BENEFIT_WRONG_BRANCH', 'BENEFIT_WRONG_REGION', 'BENEFIT_MINIMUM_ORDER', 'BENEFIT_DELIVERY_CAP_EXCEEDED', 'BENEFIT_DISTANCE_EXCEEDED', 'BENEFIT_NO_SAVINGS', 'BENEFIT_STACKING_DENIED', 'BENEFIT_LOGIN_REQUIRED','MINIMUM_ORDER_NOT_MET','INVALID_MINIMUM_ORDER','FINANCE_ROLLOUT_OUT_OF_SCOPE','FINANCE_ROLLOUT_ADMISSION_CLOSED','FINANCE_ROLLOUT_NOT_CONFIGURED','OFFER_ACCOUNT_REQUIRED','OFFER_ADDRESS_UNAVAILABLE','OFFER_HISTORY_UNAVAILABLE','OFFER_AUDIENCE_UNSUPPORTED','OFFER_NOT_ELIGIBLE','OFFER_WRONG_MERCHANT','OFFER_WRONG_REGION','OFFER_FIRST_ORDER_ONLY','OFFER_ALREADY_USED','OFFER_NO_SAVINGS','OFFER_LOGIN_REQUIRED','OFFER_CUSTOMER_LIMIT_UNSUPPORTED','OFFER_DELIVERY_POLICY_REQUIRED','OFFER_REGION_UNSUPPORTED','OFFER_MERCHANT_UNSUPPORTED','QUOTE_NOT_ENABLED','QUOTE_NOT_CONFIGURED','CART_PRICE_CHANGED','CASH_TOTAL_DENOMINATION_UNSUPPORTED','CASH_ROUNDING_POLICY_UNAVAILABLE','UNSUPPORTED_DISCOUNT_ITEMS','DISCOUNT_PREVIEW_CHANGED','DISCOUNT_UNAVAILABLE','COMMERCIAL_NOT_CONFIGURED','COMMERCIAL_NOT_ENABLED','COMMERCIAL_CONSENT_REQUIRED','COMMERCIAL_ORDER_UNSUPPORTED','COMMERCIAL_QUOTE_EXPIRED','COMMERCIAL_SOURCE_UNAVAILABLE','DISCOUNT_FUNDING_TERMS_CHANGED','DISCOUNT_FUNDING_UNAVAILABLE','FUNDING_WALLET_PRECISION_UNSUPPORTED','COMMERCIAL_DISCOUNT_UNSUPPORTED','DISCOUNT_FUNDING_UNAUTHORIZED','OTHER_COMMERCIAL_CHARGES_UNSUPPORTED'].includes(error.message) ? {code: error.message} : {}),
+                    /^(GIFT_|OFFER_GIFT_)[A-Z_]+$/.test(error.message) ? {code: error.message} :
+                    ['INVALID_SCHEDULED_DELIVERY','SCHEDULED_DELIVERY_UNAVAILABLE','INSUFFICIENT_STOCK','GOODS_UNAVAILABLE','DELIVERY_POLICY_UNAVAILABLE','DELIVERY_POLICY_AUTHORITY_REVOKED','DELIVERY_POLICY_HISTORY_MISMATCH','PLATFORM_GOODS_EXPOSURE_LIMIT_REQUIRED','BENEFIT_EXHAUSTED', 'BENEFIT_EXPIRED', 'BENEFIT_PAUSED', 'BENEFIT_NOT_ELIGIBLE', 'BENEFIT_WRONG_BRANCH', 'BENEFIT_WRONG_REGION', 'BENEFIT_MINIMUM_ORDER', 'BENEFIT_DELIVERY_CAP_EXCEEDED', 'BENEFIT_DISTANCE_EXCEEDED', 'BENEFIT_NO_SAVINGS', 'BENEFIT_STACKING_DENIED', 'BENEFIT_LOGIN_REQUIRED','MINIMUM_ORDER_NOT_MET','INVALID_MINIMUM_ORDER','FINANCE_ROLLOUT_OUT_OF_SCOPE','FINANCE_ROLLOUT_ADMISSION_CLOSED','FINANCE_ROLLOUT_NOT_CONFIGURED','OFFER_ACCOUNT_REQUIRED','OFFER_ADDRESS_UNAVAILABLE','OFFER_HISTORY_UNAVAILABLE','OFFER_AUDIENCE_UNSUPPORTED','OFFER_NOT_ELIGIBLE','OFFER_WRONG_MERCHANT','OFFER_WRONG_REGION','OFFER_FIRST_ORDER_ONLY','OFFER_ALREADY_USED','OFFER_NO_SAVINGS','OFFER_NOT_STARTED','OFFER_EXPIRED','OFFER_OUTSIDE_WEEKLY_SCHEDULE','OFFER_LOGIN_REQUIRED','OFFER_CUSTOMER_LIMIT_UNSUPPORTED','OFFER_DELIVERY_POLICY_REQUIRED','OFFER_REGION_UNSUPPORTED','OFFER_MERCHANT_UNSUPPORTED','QUOTE_NOT_ENABLED','QUOTE_NOT_CONFIGURED','CART_PRICE_CHANGED','CASH_TOTAL_DENOMINATION_UNSUPPORTED','CASH_ROUNDING_POLICY_UNAVAILABLE','UNSUPPORTED_DISCOUNT_ITEMS','DISCOUNT_PREVIEW_CHANGED','DISCOUNT_UNAVAILABLE','COMMERCIAL_NOT_CONFIGURED','COMMERCIAL_NOT_ENABLED','COMMERCIAL_CONSENT_REQUIRED','COMMERCIAL_ORDER_UNSUPPORTED','COMMERCIAL_QUOTE_EXPIRED','COMMERCIAL_SOURCE_UNAVAILABLE','DISCOUNT_FUNDING_TERMS_CHANGED','DISCOUNT_FUNDING_UNAVAILABLE','FUNDING_WALLET_PRECISION_UNSUPPORTED','COMMERCIAL_DISCOUNT_UNSUPPORTED','DISCOUNT_FUNDING_UNAUTHORIZED','GOODS_DISCOUNT_ALLOCATION_UNAVAILABLE','GOODS_CAMPAIGN_BUDGET_UNAVAILABLE','GOODS_CAMPAIGN_BUDGET_EXHAUSTED','GOODS_CAMPAIGN_BUDGET_CONFLICT','OTHER_COMMERCIAL_CHARGES_UNSUPPORTED'].includes(error.message) ? {code: error.message} : {}),
                 success: false
             })
         };
@@ -1215,6 +1239,7 @@ async function sendMerchantNotification(order) {
                 total: order.pricing.total / 1000, // Convert fils to IQD for display
                 deliveryAddress: order.deliveryAddress,
                 deliveryType: order.deliveryType,
+                ...(order.scheduled ? {scheduled: true, scheduledAt: order.scheduledAt} : {}),
                 paymentMethod: order.paymentMethod,
                 notes: order.notes,
                 createdAt: order.createdAt,

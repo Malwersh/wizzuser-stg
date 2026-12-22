@@ -1,3 +1,4 @@
+import '../utils/scheduled_delivery_time.dart';
 import '../utils/currency_format.dart';
 import 'customer_support_chat_screen.dart';
 import '../services/customer_support_chat.dart';
@@ -596,6 +597,14 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (order.scheduledAt case final scheduledAt?)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.schedule_outlined),
+                title: const Text('موعد التوصيل المطلوب'),
+                subtitle: Text(formatScheduledDelivery(scheduledAt)),
+              ),
+            ),
           if (!terminal) ...[
             LiveOrderMap(key: ValueKey(order.id), order: order),
             const SizedBox(height: 14),

@@ -20,6 +20,7 @@ Map<String, dynamic> invoiceRequest({
   String? platformDiscountId,
   String? deliveryBenefitId,
   String? promoCode,
+  String? merchantOfferCode,
   String? offerSlideId,
 }) => {
   'storeId': branch,
@@ -48,6 +49,7 @@ Map<String, dynamic> invoiceRequest({
   'discount': discount,
   'discountId': discountId,
   'promoCode': promoCode,
+  if (merchantOfferCode != null) 'merchantOfferCode': merchantOfferCode,
   if (platformDiscountId != null) 'platformDiscountId': platformDiscountId,
   if (deliveryBenefitId != null) 'deliveryBenefitId': deliveryBenefitId,
   'offerSlideId': offerSlideId,
@@ -153,6 +155,7 @@ class CheckoutInvoiceStore extends ChangeNotifier {
         'platformDiscountId': request['platformDiscountId'],
         'deliveryBenefitId': request['deliveryBenefitId'],
         'promoCode': request['promoCode'],
+        'merchantOfferCode': request['merchantOfferCode'],
         'offerSlideId': request['offerSlideId'],
       }),
     );
@@ -370,7 +373,8 @@ class CheckoutInvoiceStore extends ChangeNotifier {
     if (_errors.containsKey(key(request))) return cached;
     return ensure(
       request,
-      refresh: cached != null &&
+      refresh:
+          cached != null &&
           cached.expiresAt.difference(now()) < const Duration(seconds: 30),
     );
   }

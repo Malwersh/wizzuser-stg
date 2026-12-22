@@ -309,6 +309,17 @@ class _ComplaintState extends State<CustomerOrderComplaintScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text('${data?['description'] ?? ''}'),
+                  if (closed && data?['cashRefundPerformed'] == true)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 12),
+                      child: Text(
+                        'اكتمل ردّ المبلغ نقدًا.',
+                        style: TextStyle(
+                          color: navy,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                   if (data?['customerRequest'] != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),

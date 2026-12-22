@@ -27,7 +27,7 @@ exports.list = (platform, store=db) => async event => {
    for(let raw of result.Items||[]) {
     if(!platform)raw=(await store.send(new GetCommand({TableName:table,Key:{discountId:raw.discountId},ConsistentRead:true}))).Item;
     if(!raw||(!platform&&raw.businessId!==branch))continue;
-    if(removed(raw)||raw.benefit)continue;
+    if(removed(raw)||raw.benefit||raw.buyGet!==undefined||(!platform&&raw.privateCode!=null))continue;
     // The home code card has no merchant selector; scoped offers use the slideshow/detail journey.
     if(platform&&!branch&&(raw.businessId||raw.targetRestaurants?.length||raw.allowedBusinessIds?.length||raw.businessIds?.length))continue;
     if(context){try{await require('./offer-eligibility').eligibility(store,raw,{...context,branchId:branch,source:platform?'platform':'merchant',preview:true});}catch(e){if(e.statusCode===409||e.status===409)continue;throw e;}}

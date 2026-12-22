@@ -32,6 +32,12 @@ test('branch isolation, stacking, exhausted campaign and advanced targeting fail
  for(const extra of [{usage_count:1},{status:'inactive'},{applicability:'specificCategories'},{type:'conditional'},{maxDiscount:-1},{perCustomerLimit:1},
   {usageCount:9},{valid_to:'2020-01-01T00:00:00.000Z'},{valid_from:'invalid'}])await reject(resolveDiscount(input({...row(),...extra})));
 });
+test('a gift draft cannot reserve or charge an order as a cash discount',async()=>{
+ const gift={version:1,productId:'juice',minimumPaidIqd:20000};
+ for(const preview of [true,false]){
+  await assert.rejects(resolveDiscount({...input({...row(),gift}),preview}),/OFFER_GIFT_PREVIEW_ONLY/);
+ }
+});
 test('free delivery rejects zero saving and applies the actual payable fee',async()=>{
  const p=input({...row(),type:'freeDelivery',value:0});await assert.rejects(resolveDiscount(p),e=>e.message==='OFFER_NO_SAVINGS');
  const r=await resolveDiscount({...p,deliveryFee:1234000});assert.equal(r.amount,1000000);assert.equal(r.snapshot.target,'DELIVERY');
@@ -73,4 +79,43 @@ test('zero savings never return campaign or customer reservation operations',asy
   const options={...input(raw),preview,subtotal:1000,...(source==='platform'?{discountId:null,platformDiscountId:'d1'}:{})};
   await assert.rejects(resolveDiscount(options),e=>e.statusCode===409&&e.message==='OFFER_NO_SAVINGS');
  }
+});
+
+test('merchant private code is required in preview and commit, with localized digits and no code in checkout data',async()=>{
+ const raw={...row(),privateCode:'WIZZ-12'};
+ for(const preview of [true,false]){
+  const options={...input(raw),preview};
+  await reject(resolveDiscount(options));
+  await reject(resolveDiscount({...options,merchantOfferCode:'WRONG'}));
+  await reject(resolveDiscount({...options,merchantOfferCode:'wizz-١۲',promoCode:'CODE'}));
+  const result=await resolveDiscount({...options,merchantOfferCode:' wizz-١۲ '});
+  assert.equal(result.amount,250000);
+  assert.equal(result.campaign.privateCode,undefined);
+  assert.equal(result.snapshot.privateCode,undefined);
+  const update=result.operations[0].Update;
+  const field=Object.keys(update.ExpressionAttributeNames).find(key=>update.ExpressionAttributeNames[key]==='privateCode');
+  assert.match(update.ConditionExpression,new RegExp(field+' = '));
+ }
+ await reject(resolveDiscount({...input(),merchantOfferCode:'WIZZ-12'}));
+ await reject(resolveDiscount({...input(),discountId:null,merchantOfferCode:'WIZZ-12'}));
+});
+
+test('private code preview locates one authoritative offer in the selected branch',async()=>{
+ const offer={...row(),privateCode:'WIZZ-12'};
+ const other={...offer,discountId:'d2',businessId:'other'};
+ const db={async send(command){
+  const {IndexName,Key,ConsistentRead,ExpressionAttributeValues}=command.input;
+  if(IndexName){
+   assert.equal(IndexName,'BusinessIdIndex');
+   assert.equal(ExpressionAttributeValues[':branch'],'b1');
+   return {Items:[{discountId:'d1'},{discountId:'d2'}]};
+  }
+  assert.equal(ConsistentRead,true);
+  return {Item:Key.discountId==='d1'?offer:other};
+ }};
+ const args={...input(),db,discountId:null,preview:true,merchantOfferCode:'wizz-۱۲'};
+ assert.equal((await resolveDiscount(args)).snapshot.discountId,'d1');
+ await reject(resolveDiscount({...args,preview:false}));
+ other.businessId='b1';
+ await reject(resolveDiscount(args));
 });

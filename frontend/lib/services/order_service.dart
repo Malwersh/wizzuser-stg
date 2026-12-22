@@ -51,6 +51,7 @@ class OrderService extends ChangeNotifier {
     required PaymentMethod paymentMethod,
     double deliveryFee = 10.0,
     int driverTipIqd = 0,
+    DateTime? scheduledDeliveryAt,
     DeliveryQuoteCheckout? quoteCheckout,
     Future<bool> Function(Map<String, dynamic>)? approveCommercial,
     Map<String, dynamic>? initialCommercialPreview,
@@ -59,6 +60,7 @@ class OrderService extends ChangeNotifier {
     String? restaurantNotes,
     String? deliveryInstructions,
     String? promoCode,
+    String? merchantOfferCode,
     String? platformDiscountId,
     String? deliveryBenefitId,
     String? discountId,
@@ -163,6 +165,10 @@ class OrderService extends ChangeNotifier {
       // تحضير بيانات الطلب للإرسال بالصيغة التي يتوقعها الباك إند الجديد
       final orderData = {
         'storeId': storeId,
+        if (scheduledDeliveryAt != null) ...{
+          'scheduled': true,
+          'scheduledAt': scheduledDeliveryAt.toUtc().toIso8601String(),
+        },
         'storeName': storeName,
         'storeAddress':
             storeAddress ?? 'العنوان غير محدد', // عنوان المطعم للسائقين
@@ -214,6 +220,7 @@ class OrderService extends ChangeNotifier {
           'notes': restaurantNotes!.trim(),
         'deliveryInstructions': deliveryInstructions,
         'promoCode': promoCode,
+        if (merchantOfferCode != null) 'merchantOfferCode': merchantOfferCode,
         if (platformDiscountId != null)
           'platformDiscountId': platformDiscountId,
         if (deliveryBenefitId != null) 'deliveryBenefitId': deliveryBenefitId,
@@ -815,6 +822,7 @@ class OrderService extends ChangeNotifier {
         'OFFER_PAUSED': 'أوقف المطعم هذا العرض مؤقتًا. اختر عرضًا آخر.',
         'OFFER_NOT_STARTED': 'لم تبدأ فترة هذا العرض بعد.',
         'OFFER_EXPIRED': 'انتهت فترة هذا العرض. اختر عرضًا آخر.',
+        'OFFER_OUTSIDE_WEEKLY_SCHEDULE': 'هذا العرض غير متاح في هذا الوقت. اختر عرضًا آخر.',
         'OFFER_EXHAUSTED': 'اكتملت الاستخدامات المتاحة لهذا العرض.',
         'OFFER_NO_SAVINGS':
             'هذا العرض لا يحقق توفيراً لهذه السلة بعد التقريب نزولاً إلى مضاعفات 250 د.ع. اختر عرضاً آخر أو أزل العرض للمتابعة.',
@@ -987,7 +995,9 @@ class OrderService extends ChangeNotifier {
   /// التحقق من خصم تاجر وحساب قيمته من الخادم
   Future<Map<String, dynamic>> validateDiscount({
     required String storeId,
-    required String discountId,
+    String? discountId,
+    String? merchantOfferCode,
+    String? deliveryBenefitId,
     required double orderTotal,
     required List<Map<String, dynamic>> items,
     double deliveryFee = 0,
@@ -1014,6 +1024,10 @@ class OrderService extends ChangeNotifier {
             body: jsonEncode({
               'businessId': storeId,
               'discountId': discountId,
+              if (merchantOfferCode != null)
+                'merchantOfferCode': merchantOfferCode,
+              if (deliveryBenefitId != null)
+                'deliveryBenefitId': deliveryBenefitId,
               'orderTotal': orderTotal,
               'deliveryFee': deliveryFee,
               'userId': SessionService.instance.currentUserId,
@@ -1045,6 +1059,8 @@ class OrderService extends ChangeNotifier {
         return {
           'success': true,
           'valid': true,
+          if (responseData['discountId'] is String)
+            'discountId': responseData['discountId'],
           'discount':
               (responseData['discountAmount'] as num?)?.toDouble() ?? 0.0,
           'finalTotal': (responseData['finalTotal'] as num?)?.toDouble(),

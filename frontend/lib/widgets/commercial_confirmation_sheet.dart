@@ -75,6 +75,9 @@ class _CommercialConfirmationSheetState extends State<CommercialConfirmationShee
           const Text('تفاصيل المبلغ', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
           moneyRow('قيمة الأصناف', 'goodsGross'), moneyRow('الخصم', 'discount'),
+          if (widget.proposal['merchantGift'] case final Map gift)
+            detail(Icons.card_giftcard_outlined, 'هدية مجانية',
+              gift['name'] is String ? gift['name'] as String : 'هدية مع الطلب'),
           moneyRow('رسوم الخدمة', 'serviceFee'), moneyRow('رسوم التوصيل', 'deliveryFee'),
           if (widget.proposal.containsKey('driverTip')) moneyRow('الإكرامية', 'driverTip'),
           const SizedBox(height: 12),

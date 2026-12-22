@@ -5,11 +5,24 @@ Description: >
   Cognito + DynamoDB + Lambda + API Gateway + SNS + SES + WebSocket
 
 Parameters:
+  EnableBuyGetOffers:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+  MultiBranchCampaignsEnabled:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
   StoreOrderNumberEnabled:
     Type: String
-    AllowedValues: ['true', 'false']
     Default: 'false'
-    Description: Enable persisted store order numbers after the separate Staging IAM policy is verified.
+    AllowedValues: ['true', 'false']
+    Description: Assign branch-scoped order numbers for display on orders and receipts.
+  ScheduledDeliveryEnabled:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Enable scheduled delivery checkout after staging verification.
   Environment:
     Type: String
     Default: staging
@@ -31,6 +44,12 @@ Parameters:
     Default: 'false'
     AllowedValues: ['false', 'true']
     Description: Staging commercial writer; requires coordinated Quote activation and approved source records.
+
+  EnableOfferUnitAllocation:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['false', 'true']
+    Description: Persist per-unit goods discount evidence for commercial orders in Staging.
 
   EnableFinancialCustomerCancellation:
     Type: String
@@ -89,7 +108,10 @@ Conditions:
     - !Equals [!Ref Environment, staging]
     - !Equals [!Ref 'AWS::AccountId', '699561669180']
     - !Equals [!Ref 'AWS::Region', us-east-1]
+  IsMultiBranchCampaignsStaging: !And [!Condition IsCommercialStaging, !Equals [!Ref MultiBranchCampaignsEnabled, 'true']]
   IsCommercialStaging: !And [!Condition IsQuoteStaging, !Equals [!Ref EnableCommercialPricing, 'true']]
+  IsOfferUnitAllocationStaging: !And [!Condition IsCommercialStaging, !Equals [!Ref EnableOfferUnitAllocation, 'true']]
+  IsBuyGetOffersStaging: !And [!Condition IsOfferUnitAllocationStaging, !Equals [!Ref EnableBuyGetOffers, 'true']]
 
   IsFinancialCustomerCancellation: !And [!Condition IsCommercialStaging, !Equals [!Ref EnableFinancialCustomerCancellation, 'true']]
 
@@ -3992,6 +4014,10 @@ Resources:
       Environment:
         Variables:
           STORE_ORDER_NUMBER_ENABLED: !If [UseStoreOrderNumbers, 'true', 'false']
+          OFFERS_MULTI_BRANCH_CAMPAIGNS_ENABLED: !If [IsMultiBranchCampaignsStaging, 'true', 'false']
+          OFFER_UNIT_ALLOCATION_ENABLED: !If [IsOfferUnitAllocationStaging, 'true', 'false']
+          OFFERS_BUY_GET_ENABLED: !If [IsBuyGetOffersStaging, 'true', 'false']
+          SCHEDULED_DELIVERY_ENABLED: !Ref ScheduledDeliveryEnabled
           POINT_INVOICE_ENABLED: !If [IsPointInvoice321, 'true', 'false']
           MAPBOX_SECRET_ARN: !Ref PointInvoiceMapboxSecretArn
           BUSINESSES_TABLE: WhizzMerchants_Businesses
@@ -4006,6 +4032,40 @@ Resources:
           CENTRAL_NOTIFICATIONS_BASE_URL: !Ref CentralNotificationsBaseUrl
           CENTRAL_NOTIFICATIONS_INTERNAL_KEY: !Ref CentralNotificationsInternalKey
       Policies:
+        - !If
+          - IsMultiBranchCampaignsStaging
+          - Statement:
+              - Sid: VerifyCampaignOwnerRecord
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/staging-MerchantPlatform"
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys: ['OFFER_CAMPAIGN_OWNER#*']
+              - Sid: ReserveCampaignUsage
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem]
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/staging-WizzOfferJourney"
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys: ['CAMPAIGN#*']
+          - !Ref AWS::NoValue
+        - !If
+          - UseStoreOrderNumbers
+          - Statement:
+              - Effect: Allow
+                Action: dynamodb:UpdateItem
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/staging-WalletLifecycle"
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys: ['STORE_ORDER_COUNTER#*']
+              - Effect: Allow
+                Action: dynamodb:PutItem
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/staging-WalletLifecycle"
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys: ['STORE_ORDER_NUMBER#*']
+          - !Ref AWS::NoValue
         - !If
           - IsPointInvoice321
           - Statement:
@@ -4334,6 +4394,9 @@ Resources:
       FunctionName: !Sub "WizzUser-ApplyPromoCode-${Environment}"
       Environment:
         Variables:
+          OFFERS_MULTI_BRANCH_CAMPAIGNS_ENABLED: !If [IsMultiBranchCampaignsStaging, 'true', 'false']
+          OFFER_UNIT_ALLOCATION_ENABLED: !If [IsOfferUnitAllocationStaging, 'true', 'false']
+          OFFERS_BUY_GET_ENABLED: !If [IsBuyGetOffersStaging, 'true', 'false']
           COMMERCIAL_PRICING_MODE: !If [IsCommercialStaging, REQUIRED, 'OFF']
       Policies:
         - Statement:
@@ -4351,6 +4414,31 @@ Resources:
             Resource: 
               - arn:aws:dynamodb:*:*:table/WhizzMerchants_Discounts
               - arn:aws:dynamodb:*:*:table/WhizzMerchants_Discounts/index/*
+        - !If
+          - IsCommercialStaging
+          - Statement:
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/staging-WizzOfferJourney"
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys: ["USER#*", "CAMPAIGN#*"]
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/WizzUser_users_staging"
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/WizzUser_addresses_staging"
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/WizzCentral_Regions"
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/WhizzMerchants_Businesses"
+              - Effect: Allow
+                Action: dynamodb:Scan
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/WizzOrders"
+                Condition:
+                  StringEquals:
+                    dynamodb:Select: SPECIFIC_ATTRIBUTES
+                  ForAllValues:StringEquals:
+                    dynamodb:Attributes: [orderId, userSub, userId, storeId, businessId, createdAt, deliveredAt, status, discountId, promoCode, offerSnapshot, offerUsageRelease]
+          - !Ref AWS::NoValue
 
   GetStoreDiscountsFunction:
     Type: AWS::Serverless::Function

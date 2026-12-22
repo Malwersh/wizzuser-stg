@@ -66,3 +66,12 @@ test('unit preview selection is bounded and never trusts client price fields',as
  assert.equal((await api({pathParameters:{businessId:'b1'},queryStringParameters:{itemIds:'p1,p1'}})).statusCode,400);
  assert.equal((await api({pathParameters:{businessId:'b1'},queryStringParameters:{itemIds:Array.from({length:41},(_,i)=>'p'+i).join(',')}})).statusCode,400);
 });
+
+test('merchant private offers are absent from the public list',async()=>{
+ const db={async send(command){
+  return command.input.Key?{Item:{...raw(),privateCode:'WIZZ-12'}}:{Items:[{discountId:'d1'}]};
+ }};
+ const response=await loader('discount-list.js',db).list(false)({pathParameters:{businessId:'b1'}});
+ assert.equal(response.statusCode,200);
+ assert.deepEqual(JSON.parse(response.body).discounts,[]);
+});

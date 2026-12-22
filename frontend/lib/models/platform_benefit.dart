@@ -4,6 +4,7 @@ class PlatformBenefit {
   final int amountIqd, maximumPerOrderIqd, minimumGoodsIqd, maximumRoadMeters;
   final int granted, reserved, used, remaining;
   final bool eligible;
+  final bool allowGoodsStacking;
   final String? reason;
   final List<String> branchIds;
   const PlatformBenefit({
@@ -22,6 +23,7 @@ class PlatformBenefit {
     required this.used,
     required this.remaining,
     required this.eligible,
+    this.allowGoodsStacking = false,
     required this.reason,
     required this.branchIds,
   });
@@ -77,6 +79,7 @@ class PlatformBenefit {
       used: used,
       remaining: remaining,
       eligible: row['eligible'],
+      allowGoodsStacking: row['allowGoodsStacking'] == true,
       reason: row['reason'] as String?,
       branchIds: List<String>.from(row['branchIds'] as List),
     );

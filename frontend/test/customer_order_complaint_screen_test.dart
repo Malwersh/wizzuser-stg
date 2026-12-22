@@ -5,7 +5,7 @@ import 'package:foodapp_user/services/customer_order_complaint_service.dart';
 
 class FakeComplaints extends CustomerOrderComplaintService {
   final calls = <Map<String, dynamic>>[];
-  bool opened = false, uncertain = true;
+  bool opened = false, uncertain = true, closed = false, refunded = false;
   @override
   Future<Map<String, dynamic>> call(
     String orderId,
@@ -24,7 +24,13 @@ class FakeComplaints extends CustomerOrderComplaintService {
       'orderId': orderId,
       'caseId': opened ? 'case' : null,
       'version': opened ? 1 : 0,
-      'status': opened ? 'OPEN' : 'NOT_OPENED',
+      'status':
+          closed
+              ? 'CLOSED'
+              : opened
+              ? 'OPEN'
+              : 'NOT_OPENED',
+      'cashRefundPerformed': refunded,
       'canOpen': true,
       'type': 'MISSING_ITEMS',
       'description': 'صنف ناقص في الطلب',
@@ -37,6 +43,30 @@ class FakeComplaints extends CustomerOrderComplaintService {
 }
 
 void main() {
+  testWidgets(
+    'shows confirmed cash refund independently of merchant settlement',
+    (tester) async {
+      final service =
+          FakeComplaints()
+            ..opened = true
+            ..closed = true;
+      addTearDown(service.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CustomerOrderComplaintScreen(orderId: 'o', service: service),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('أُغلقت الشكوى'), findsOneWidget);
+      expect(find.text('اكتمل ردّ المبلغ نقدًا.'), findsNothing);
+      service.refunded = true;
+      await tester.tap(find.byTooltip('تحديث الحالة'));
+      await tester.pumpAndSettle();
+      expect(find.text('اكتمل ردّ المبلغ نقدًا.'), findsOneWidget);
+      expect(service.calls, isEmpty);
+    },
+  );
+
   testWidgets(
     'uncertain complaint keeps description and reuses identity when customer retries',
     (tester) async {

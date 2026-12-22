@@ -246,6 +246,7 @@ class OrderModel {
   final DateTime? estimatedDeliveryTime;
   final Map<String, dynamic>? deliveryEstimate;
   final DateTime? estimatedReadyAt;
+  final DateTime? scheduledAt;
   final int? estimatedPreparationTime;
   final DateTime? actualDeliveryTime;
   final String? cancelReason;
@@ -294,6 +295,7 @@ class OrderModel {
     this.estimatedDeliveryTime,
     this.deliveryEstimate,
     this.estimatedReadyAt,
+    this.scheduledAt,
     this.estimatedPreparationTime,
     this.actualDeliveryTime,
     this.cancelReason,
@@ -373,6 +375,7 @@ class OrderModel {
           : null,
       deliveryEstimate: json['deliveryEstimate'] is Map ? Map<String,dynamic>.from(json['deliveryEstimate']) : null,
       estimatedReadyAt: DateTime.tryParse(json['estimatedReadyAt']?.toString() ?? ''),
+      scheduledAt: DateTime.tryParse(json['scheduledAt']?.toString() ?? ''),
       estimatedPreparationTime: (json['estimatedPreparationTime'] as num?)?.toInt(),
       actualDeliveryTime: (json['actual_delivery_time'] ?? json['actualDeliveryTime']) != null
           ? DateTime.tryParse(json['actual_delivery_time'] ?? json['actualDeliveryTime'])
@@ -434,6 +437,7 @@ class OrderModel {
       'driverReplacementSearch': driverReplacementSearch,
       'deliveryEstimate': deliveryEstimate,
       'estimatedReadyAt': estimatedReadyAt?.toIso8601String(),
+      if (scheduledAt != null) 'scheduledAt': scheduledAt!.toUtc().toIso8601String(),
       'estimatedPreparationTime': estimatedPreparationTime,
       'actual_delivery_time': actualDeliveryTime?.toIso8601String(),
       'cancel_reason': cancelReason,
@@ -536,6 +540,7 @@ class OrderModel {
       estimatedDeliveryTime: estimatedDeliveryTime ?? this.estimatedDeliveryTime,
       deliveryEstimate: deliveryEstimate,
       estimatedReadyAt: estimatedReadyAt,
+      scheduledAt: scheduledAt,
       estimatedPreparationTime: estimatedPreparationTime,
       customerEmail: customerEmail,
       isGuestOrder: isGuestOrder,

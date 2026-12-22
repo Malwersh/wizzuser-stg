@@ -637,9 +637,12 @@ void main() {
     'existing OrderService uses saved quoted attempt and minor-unit server totals',
     () async {
       await checkout.load('b1', 'a1');
+      final scheduledAt = DateTime.utc(2026, 12, 11, 16);
       orders = (r) async {
         final body = jsonDecode(r.body);
         expect(body['deliveryFee'], 0);
+        expect(body['scheduled'], true);
+        expect(body['scheduledAt'], scheduledAt.toIso8601String());
         expect(body['quoteId'], 'q1');
         expect(body['idempotencyKey'], isNotEmpty);
         return http.Response(
@@ -650,6 +653,7 @@ void main() {
               'userId': 'u1',
               'storeId': 'b1',
               'storeName': 'Test',
+              'scheduledAt': body['scheduledAt'],
               'items': [
                 {
                   'itemId': 'p1',
@@ -706,6 +710,7 @@ void main() {
         customerPhone: 'synthetic',
         deliveryFee: 0,
         quoteCheckout: checkout,
+        scheduledDeliveryAt: scheduledAt,
         approveCommercial: (proposal) async {
           reviews.add(Map<String, dynamic>.from(proposal));
           return true;
@@ -714,6 +719,7 @@ void main() {
       expect(result['success'], true);
       final order = result['order'] as OrderModel;
       expect(order.total, 3500.125);
+      expect(order.scheduledAt, scheduledAt);
       expect(order.deliveryFee, 0);
       expect(order.subtotal, 3500);
       expect(order.items.single.id, 'CONFIG#server');

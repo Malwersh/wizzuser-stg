@@ -1,3 +1,4 @@
+import '../utils/scheduled_delivery_time.dart';
 import '../utils/currency_format.dart';
 import '../services/basket_preparation.dart';
 import '../widgets/offer_replacement_sheet.dart';
@@ -16,6 +17,8 @@ import '../services/iraqi_delivery_details.dart';
 import '../widgets/checkout_address_editor.dart';
 import '../widgets/discount_notice_sheet.dart';
 import '../services/checkout_invoice_store.dart';
+import '../services/checkout_offer_comparison.dart';
+import '../services/platform_benefits_service.dart';
 import '../widgets/merchant_offer_picker.dart';
 import '../models/platform_benefit.dart';
 import '../widgets/checkout_benefits_sheet.dart';
@@ -297,6 +300,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               ? _selectedBenefit!.id
               : (_deliveryBenefitId ?? _automaticDeliveryId()),
       promoCode: _appliedPromoCode,
+      merchantOfferCode: _merchantOfferCode,
       offerSlideId:
           PendingOffer.current?.merchantId == branch &&
                   PendingOffer.current?.slideId.isNotEmpty == true
@@ -354,6 +358,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               ? _selectedBenefit!.id
               : (_deliveryBenefitId ?? _automaticDeliveryId()),
       promoCode: _appliedPromoCode,
+      merchantOfferCode: _merchantOfferCode,
       offerSlideId:
           PendingOffer.current?.merchantId == branch &&
                   PendingOffer.current?.slideId.isNotEmpty == true
@@ -453,7 +458,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   void _quoteChanged() {
     _scheduleInvoice();
-    if (mounted && PendingOffer.current != null) _pendingCartChanged();
+    if (mounted &&
+        (PendingOffer.current != null ||
+            ApiConfig.commercialPricingEnabled && _quotedCheckout.ready)) {
+      _pendingCartChanged();
+    }
     if (mounted)
       setState(() {
         final pendingTip = _quotedCheckout.pendingTipIqd;
@@ -580,6 +589,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (includeTip) _selectedBenefit?.id,
       if (includeTip) _selectedDiscountId,
       if (includeTip) _appliedPromoCode,
+      if (includeTip) _merchantOfferCode,
     ]);
   }
 
@@ -670,6 +680,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   PaymentMethod _selectedPaymentMethod = PaymentMethod.cash;
   String get _deliveryInstructions => _instructionsController.text.trim();
   int _driverTipIqd = 0;
+  DateTime? _scheduledDeliveryAt;
   bool _isLoading = false;
   bool _preparingReview = false;
 
@@ -683,6 +694,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   bool _isValidatingDiscount = false;
 
   // Platform promo code
+  String? _merchantOfferCode;
   final TextEditingController _promoCodeController = TextEditingController();
   String? _appliedPromoCode;
   String? _platformDiscountId;
@@ -894,6 +906,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final state = context.read<AppStateProvider>(),
         branch = _branchId(context.read<AppStateProvider>());
     if (branch == null || state.cartItems.isEmpty) return;
+    if (_quotesEnabled && ApiConfig.commercialPricingEnabled) {
+      await _autoCompareCommercialOffers(branch);
+      return;
+    }
     if (_quotesEnabled && !_quoteMatches(state)) {
       if (!_availableDiscounts.any(
         (d) =>
@@ -961,6 +977,87 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
+  Future<void> _autoCompareCommercialOffers(String branch) async {
+    final request = _invoiceRequest();
+    final quote = _quotedCheckout.quote;
+    if (request == null ||
+        quote == null ||
+        !_quotedCheckout.ready ||
+        _quotedCheckout.busy ||
+        _quotedCheckout.pending ||
+        _preparingReview ||
+        _isLoading ||
+        !_quoteMatches(context.read<AppStateProvider>()) ||
+        _isLoadingDiscounts ||
+        _discountLoadError != null) {
+      return;
+    }
+    // The server's public feed excludes private codes. Revalidate against the
+    // current basket and address even when the feed already says eligible.
+    final candidates = _availableDiscounts
+        .where(
+          (offer) => offer.businessId == branch && offer.discountId.isNotEmpty,
+        )
+        .map((offer) => offer.discountId)
+        .toSet();
+    if (candidates.isEmpty && _autoItemId == null) return;
+    String scope() => jsonEncode([
+      _discountContext(includeTip: true),
+      _quotedCheckout.quote?.id,
+      _availableDiscounts.map((offer) => offer.discountId).toList()..sort(),
+    ]);
+    final key = scope();
+    if (_autoItemContext == key) return;
+    bool scopeCurrent() =>
+        mounted &&
+        _checkoutIdentityReady &&
+        !_editingDeliveryDetails &&
+        _autoItemsEnabled &&
+        PendingOffer.current == null &&
+        !_quotedCheckout.pending &&
+        !_preparingReview &&
+        !_isLoading &&
+        scope() == key;
+    _autoItemContext = key;
+    _applyingPending = true;
+    setState(() => _isValidatingDiscount = true);
+    try {
+      final result = await compareCheckoutGoodsOffers(
+        publicOfferIds: candidates,
+        previousOfferId: _autoItemId,
+        scopeCurrent: scopeCurrent,
+        preview: (id) => _quotedCheckout.previewInvoice({
+          ...request,
+          'discountId': id,
+          'discount': 0,
+        }),
+      );
+      if (result == null || !scopeCurrent()) return;
+      final invoice = result.invoice;
+      final expiration = DateTime.parse(invoice['expiresAt'] as String);
+      if (!DateTime.now().isBefore(expiration)) return;
+      final amount = (invoice['discount']['minorAmount'] as int) / 1000;
+      setState(() {
+        _selectedDiscountId = _autoItemId = result.offerId;
+        _merchantDiscountAmount = _discount = amount;
+        _discountLines = invoice['discountLines'] as List? ?? [];
+        _validatedDiscountContext = _discountContext();
+        _autoItemContext = scope();
+      });
+      _scheduleInvoice();
+    } catch (_) {
+      // Keep the current selection if an invoice could not be compared.
+      // A new quote or basket permits a fresh comparison.
+    } finally {
+      _applyingPending = false;
+      if (mounted) {
+        setState(() => _isValidatingDiscount = false);
+        if (_autoItemContext != scope()) _pendingCartChanged();
+        _scheduleInvoice();
+      }
+    }
+  }
+
   Future<void> _clearLegacyPendingPromo() async {
     // Unscoped legacy selections cannot safely be attached to the current account.
     final prefs = await SharedPreferences.getInstance();
@@ -1015,6 +1112,74 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _isLoadingDiscounts = false;
         _discountLoadError = 'تعذر تحميل العروض';
       });
+    }
+  }
+
+  Future<void> _applyMerchantOfferCode() async {
+    if (_isValidatingDiscount || _quotedCheckout.pending) return;
+    final code = _promoCodeController.text.trim();
+    final state = context.read<AppStateProvider>();
+    final branch = _branchId(state);
+    if (code.isEmpty || branch == null) {
+      _showMessage('أدخل كود خصم المطعم أولًا', isError: true);
+      return;
+    }
+    final address = _selectedAddress;
+    setState(() => _isValidatingDiscount = true);
+    if (_quotesEnabled && address != null) {
+      await _ensureQuoteFresh(branch, address.id);
+      if (!mounted) return;
+    }
+    if (_quotesEnabled && !_quoteMatches(state)) {
+      setState(() => _isValidatingDiscount = false);
+      _showMessage(
+        'تعذر التحقق من الخصم؛ حدّث عنوان التوصيل وأعد المحاولة',
+        isError: true,
+      );
+      return;
+    }
+    final attempt = ++_discountAttempt;
+    final scope = _discountContext();
+    final result = await _orderService.validateDiscount(
+      storeId: branch,
+      merchantOfferCode: code,
+      orderTotal: state.cartTotal,
+      items: state.cartItems,
+      deliveryFee: _actualDeliveryFee,
+      deliveryBenefitId:
+          _deliveryBenefitId ??
+          _automaticDeliveryId() ??
+          (_selectedBenefit?.isDelivery == true ? _selectedBenefit!.id : null),
+      addressId: _selectedAddress?.id,
+    );
+    if (!mounted || attempt != _discountAttempt) return;
+    final id = result['discountId'];
+    final accepted =
+        scope == _discountContext() &&
+        result['valid'] == true &&
+        id is String &&
+        id.isNotEmpty;
+    if (accepted) PendingOffer.clear(dismissAutomatic: false);
+    setState(() {
+      _isValidatingDiscount = false;
+      if (!accepted) return;
+      _selectedDiscountId = id;
+      _merchantOfferCode = code;
+      _appliedPromoCode = null;
+      _platformDiscountId = null;
+      _selectedBenefit = null;
+      _promoDiscountAmount = 0;
+      _merchantDiscountAmount = (result['discount'] as num).toDouble();
+      _discount = _merchantDiscountAmount;
+      _discountLines = result['lines'] as List? ?? [];
+      _autoItemsEnabled = false;
+      _validatedDiscountContext = scope;
+    });
+    if (scope == _discountContext() && !accepted) {
+      _showMessage(
+        result['message'] as String? ?? 'تعذر تطبيق كود المطعم',
+        isError: true,
+      );
     }
   }
 
@@ -1186,6 +1351,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           _promoDiscountAmount = (result['discount'] as num?)?.toDouble() ?? 0;
           _discount = _promoDiscountAmount;
           _selectedDiscountId = null;
+          _merchantOfferCode = null;
           _merchantDiscountAmount = 0;
           if (companion != null)
             _deliveryBenefitSaving =
@@ -1231,6 +1397,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           ..remove('deliveryBenefitId')
           ..remove('platformDiscountId')
           ..remove('promoCode')
+          ..remove('merchantOfferCode')
           ..remove('offerSlideId')
           ..remove('discountId')
           ..addAll(replacement);
@@ -1326,6 +1493,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _selectedBenefit?.isDelivery == true;
     if (!_applyingPending) {
       _autoItemsEnabled = false;
+      _autoItemId = null;
     }
     if (discount == null) {
       PendingOffer.clear(dismissAutomatic: false);
@@ -1334,6 +1502,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       setState(() {
         _isValidatingDiscount = false;
         _selectedDiscountId = null;
+        _merchantOfferCode = null;
         _merchantDiscountAmount = 0.0;
         if (_selectedBenefit == null) _discount = _promoDiscountAmount;
       });
@@ -1449,6 +1618,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         );
         _pendingAttemptContext = validationContext;
         _selectedDiscountId = discount.discountId;
+        _merchantOfferCode = null;
         _merchantDiscountAmount =
             (result['discount'] as num?)?.toDouble() ?? 0.0;
         _discount = _merchantDiscountAmount;
@@ -1484,8 +1654,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.storeId != widget.storeId) {
       _discountAttempt++;
+      _autoItemContext = _autoItemId = null;
+      _autoItemsEnabled = true;
       _selectedBenefit = null;
       _selectedDiscountId = null;
+      _merchantOfferCode = null;
       _platformDiscountId = null;
       _deliveryBenefitId = null;
       _deliveryBenefitSaving = 0;
@@ -1887,6 +2060,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                       onEdit: _openDeliveryStep,
                                     ),
                                     const SizedBox(height: 10),
+                                    if (ApiConfig.scheduledDeliveryEnabled)
+                                      _scheduledDeliveryTile(),
                                     _checkoutDisclosure(
                                       id: 'offers-unified',
                                       title: 'العروض والكوبون',
@@ -2599,6 +2774,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _discount =
             benefit.isDelivery ? 0 : (result['discount'] as num).toDouble();
         _selectedDiscountId = null;
+        _merchantOfferCode = null;
         _appliedPromoCode = null;
         _promoCodeController.clear();
         _merchantDiscountAmount = 0;
@@ -2618,6 +2794,130 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     } finally {
       if (mounted && attempt == _discountAttempt)
         setState(() => _isValidatingDiscount = false);
+    }
+  }
+
+  Future<void> _compareMyBenefits() async {
+    final request = _invoiceRequest();
+    final quote = _quotedCheckout.quote;
+    if (request == null || quote == null ||
+        !_quotedCheckout.ready || _quotedCheckout.busy ||
+        _quotedCheckout.pending || _isValidatingDiscount) {
+      return;
+    }
+    final key = _invoiceKey(), attempt = ++_discountAttempt;
+    bool scopeCurrent() =>
+        mounted &&
+        attempt == _discountAttempt &&
+        _invoiceKey() == key &&
+        _quotedCheckout.quote?.id == quote.id &&
+        !_quotedCheckout.pending;
+    final service = PlatformBenefitsService();
+    setState(() => _isValidatingDiscount = true);
+    try {
+      await _syncActiveAddress();
+      if (!scopeCurrent()) return;
+      final branch = request['storeId'] as String;
+      final benefits = await service.load(branchId: branch);
+      if (!scopeCurrent()) return;
+      final publicOffers = _availableDiscounts
+          .where((offer) => offer.businessId == branch && offer.discountId.isNotEmpty)
+          .toList()..sort((a, b) => a.discountId.compareTo(b.discountId));
+      final alternatives = <({
+        StoreDiscount? merchant,
+        PlatformBenefit? goods,
+        PlatformBenefit? delivery,
+      })?>[
+        (merchant: null, goods: null, delivery: null),
+        for (final offer in publicOffers)
+          (merchant: offer, goods: null, delivery: null),
+        for (final choice in platformBenefitChoices(benefits, branch))
+          (merchant: null, goods: choice.goods, delivery: choice.delivery),
+      ];
+      final base = Map<String, dynamic>.of(request)
+        ..remove('merchantOfferCode')
+        ..remove('promoCode')
+        ..remove('offerSlideId')
+        ..remove('platformDiscountId')
+        ..remove('deliveryBenefitId')
+        ..['discount'] = 0;
+      int? currentTotal;
+      final result = await compareCheckoutInvoices(
+        current: null,
+        candidates: alternatives,
+        scopeCurrent: () => scopeCurrent() && DateTime.now().isBefore(quote.expiresAt),
+        preview: (choice) async {
+          final invoice = await _quotedCheckout.previewInvoice(choice == null
+              ? request
+              : {
+                  ...base,
+                  'discountId': choice.merchant?.discountId,
+                  if (choice.goods != null) 'platformDiscountId': choice.goods!.id,
+                  if (choice.delivery != null) 'deliveryBenefitId': choice.delivery!.id,
+                });
+          if (choice == null) {
+            currentTotal = invoice['customerTotal']['minorAmount'] as int;
+          }
+          return invoice;
+        },
+      );
+      if (!scopeCurrent()) return;
+      if (result == null) {
+        _showMessage('انتهت صلاحية المقارنة. أعد التحقق من العروض.', isError: true);
+        return;
+      }
+      final choice = result.choice;
+      if (choice == null) {
+        _showMessage('اختيارك الحالي هو الأوفر بين الخيارات المتاحة.');
+        return;
+      }
+      final invoice = result.invoice;
+      final title = [
+        if (choice.merchant != null) choice.merchant!.title,
+        if (choice.goods != null) choice.goods!.title,
+        if (choice.delivery != null) choice.delivery!.title,
+      ].join(' + ');
+      final accepted = await confirmOfferReplacement(
+        context,
+        title: title.isEmpty ? 'التعرفة الحالية للطلب' : title,
+        currentTotalMinor: currentTotal!,
+        replacementTotalMinor: invoice['customerTotal']['minorAmount'] as int,
+        replacesDelivery: false,
+      );
+      if (!accepted || !scopeCurrent()) return;
+      if (!DateTime.now().isBefore(DateTime.parse(invoice['expiresAt'] as String))) {
+        _showMessage('انتهت صلاحية المقارنة. أعد التحقق من العروض.', isError: true);
+        return;
+      }
+      final amount = (invoice['discount']['minorAmount'] as int) / 1000;
+      PendingOffer.clear();
+      setState(() {
+        _pendingAttemptContext = null;
+        _autoItemsEnabled = false;
+        _autoItemId = null;
+        _selectedDiscountId = choice.merchant?.discountId;
+        _platformDiscountId = choice.goods?.id;
+        _deliveryBenefitId = choice.delivery?.id;
+        _deliveryBenefitSaving = 0;
+        _selectedBenefit = choice.goods ?? choice.delivery;
+        _merchantOfferCode = _appliedPromoCode = null;
+        _promoCodeController.clear();
+        _discount = amount;
+        _merchantDiscountAmount = choice.merchant == null ? 0 : amount;
+        _promoDiscountAmount = choice.goods == null ? 0 : amount;
+        _discountLines = invoice['discountLines'] as List? ?? [];
+        _validatedDiscountContext = _discountContext();
+      });
+    } catch (_) {
+      if (scopeCurrent()) {
+        _showMessage('تعذرت مقارنة العروض. يمكنك متابعة اختيارك الحالي.', isError: true);
+      }
+    } finally {
+      service.dispose();
+      if (mounted && attempt == _discountAttempt) {
+        setState(() => _isValidatingDiscount = false);
+        _scheduleInvoice();
+      }
     }
   }
 
@@ -2642,7 +2942,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           if (_selectedBenefit != null) ...[
             const SizedBox(height: 8),
             Text(_selectedBenefit!.title),
-            if (_selectedBenefit!.isDelivery)
+            if (_selectedBenefit!.isDelivery || _deliveryBenefitId != null)
               const Text('يُحسب خصم التوصيل في مراجعة الإجمالي النهائي.'),
             if (!_discountCurrent)
               const Text(
@@ -2650,6 +2950,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 style: TextStyle(color: Colors.red),
               ),
           ],
+          if (ApiConfig.commercialPricingEnabled)
+            TextButton.icon(
+              onPressed: locked || !_quotedCheckout.ready || _quotedCheckout.busy
+                  ? null
+                  : _compareMyBenefits,
+              icon: const Icon(Icons.compare_arrows_rounded),
+              label: const Text('قارن العروض والمزايا'),
+            ),
           Row(
             children: [
               Expanded(
@@ -2764,13 +3072,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               'لا توجد عروض مطعم متاحة حاليًا لهذا الطلب. يمكنك إدخال كود خصم إن توفر.',
               style: TextStyle(color: AppColors.textSecondary, height: 1.6),
             ),
-          // Promo code entry (platform codes from the central platform)
+          // Both code sources use the same input.
           Row(
             children: [
               Expanded(
                 child: TextField(
                   controller: _promoCodeController,
-                  enabled: _appliedPromoCode == null && !_isValidatingDiscount,
+                  enabled:
+                      _appliedPromoCode == null &&
+                      _merchantOfferCode == null &&
+                      !_isValidatingDiscount,
                   decoration: InputDecoration(
                     hintText: 'أدخل كود الخصم',
                     border: OutlineInputBorder(
@@ -2797,6 +3108,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 onPressed:
                     _isValidatingDiscount
                         ? null
+                        : _merchantOfferCode != null
+                        ? () {
+                          _promoCodeController.clear();
+                          _selectDiscount(null);
+                        }
                         : (_appliedPromoCode != null ||
                                 _platformDiscountId != null ||
                                 _deliveryBenefitId != null
@@ -2816,7 +3132,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   ),
                 ),
                 child: Text(
-                  _appliedPromoCode != null ||
+                  _merchantOfferCode != null ||
+                          _appliedPromoCode != null ||
                           _platformDiscountId != null ||
                           _deliveryBenefitId != null
                       ? 'إزالة'
@@ -2826,6 +3143,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ],
           ),
           const SizedBox(height: 12),
+          if (_merchantOfferCode == null && _appliedPromoCode == null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed:
+                    _isValidatingDiscount ? null : _applyMerchantOfferCode,
+                child: const Text('تطبيق كود المطعم'),
+              ),
+            ),
           if (_availableDiscounts.isNotEmpty)
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -2850,7 +3176,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ),
               ),
               subtitle: Text(
-                '${formatArabicNumber(_availableDiscounts.length)} عروض متاحة • يُطبّق عرض واحد على الطلب',
+                '${formatArabicNumber(_availableDiscounts.length)} عروض متاحة • عرض بضائع واحد، وقد يضاف دعم توصيل متوافق',
               ),
               trailing: const Icon(
                 Icons.chevron_left,
@@ -3427,6 +3753,83 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
+  Future<void> _selectScheduledDelivery() async {
+    final now = DateTime.now().toUtc();
+    final first = baghdadClock(now.add(scheduledDeliveryLead));
+    final last = baghdadClock(now.add(scheduledDeliveryHorizon));
+    final current = _scheduledDeliveryAt;
+    final selected =
+        current == null || current.isBefore(now.add(scheduledDeliveryLead))
+            ? first
+            : baghdadClock(current);
+    final date = await showDatePicker(
+      context: context,
+      initialDate: DateTime(selected.year, selected.month, selected.day),
+      firstDate: DateTime(first.year, first.month, first.day),
+      lastDate: DateTime(last.year, last.month, last.day),
+      helpText: 'اختر تاريخ التوصيل المطلوب',
+    );
+    if (!mounted || date == null) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: selected.hour, minute: selected.minute),
+      helpText: 'اختر الوقت بتوقيت بغداد',
+      builder:
+          (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+            child: child!,
+          ),
+    );
+    if (!mounted || time == null) return;
+    final instant = DateTime.utc(
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
+    ).subtract(baghdadOffset);
+    final latestNow = DateTime.now().toUtc();
+    if (instant.isBefore(latestNow.add(scheduledDeliveryLead)) ||
+        instant.isAfter(latestNow.add(scheduledDeliveryHorizon))) {
+      _showMessage(
+        'اختر موعدًا بعد ٤٥ دقيقة على الأقل وخلال ٧ أيام.',
+        isError: true,
+      );
+      return;
+    }
+    setState(() => _scheduledDeliveryAt = instant);
+  }
+
+  Widget _scheduledDeliveryTile() {
+    final at = _scheduledDeliveryAt;
+    final enabled =
+        !_isLoading && !_preparingReview && !_quotedCheckout.pending;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        leading: const Icon(Icons.schedule_outlined),
+        title: Text(at == null ? 'التوصيل الآن' : 'موعد التوصيل المطلوب'),
+        subtitle: Text(
+          at == null
+              ? 'يمكنك اختيار موعد لاحق'
+              : '${formatScheduledDelivery(at)}\nيُرسل الموعد إلى المطعم مع طلبك.',
+        ),
+        onTap: enabled ? _selectScheduledDelivery : null,
+        trailing:
+            at == null
+                ? const Icon(Icons.calendar_month_outlined)
+                : IconButton(
+                  tooltip: 'العودة إلى التوصيل الآن',
+                  onPressed:
+                      enabled
+                          ? () => setState(() => _scheduledDeliveryAt = null)
+                          : null,
+                  icon: const Icon(Icons.close),
+                ),
+      ),
+    );
+  }
+
   Future<void> _confirmOrder(AppStateProvider appState) async {
     if (!_checkoutIdentityReady) {
       await _verifyCheckoutIdentity();
@@ -3699,6 +4102,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             _deliveryInstructions.isEmpty ? null : _deliveryInstructions,
         deliveryFee: _quotesEnabled ? _quotedCheckout.quote!.fee : 10.0,
         driverTipIqd: _driverTipIqd,
+        scheduledDeliveryAt: _scheduledDeliveryAt,
         quoteCheckout: _quotesEnabled ? _quotedCheckout : null,
         initialCommercialPreview:
             _invoiceRequest() == null
@@ -3749,6 +4153,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               accepted == true;
         },
         promoCode: _appliedPromoCode,
+        merchantOfferCode: _merchantOfferCode,
         platformDiscountId:
             _selectedBenefit?.isDelivery == false
                 ? _selectedBenefit!.id
@@ -3799,6 +4204,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           ),
         );
       } else if ([
+        'INVALID_SCHEDULED_DELIVERY',
+        'SCHEDULED_DELIVERY_UNAVAILABLE',
+      ].contains(result['code'])) {
+        _showMessage(
+          result['code'] == 'INVALID_SCHEDULED_DELIVERY'
+              ? 'اختر موعد توصيل صالحًا بعد ٤٥ دقيقة على الأقل وخلال ٧ أيام.'
+              : 'جدولة التوصيل غير متاحة الآن. يمكنك العودة إلى التوصيل الآن.',
+          isError: true,
+        );
+      } else if ([
         'COMMERCIAL_CONSENT_REQUIRED',
         'COMMERCIAL_QUOTE_EXPIRED',
         'QUOTE_INVALIDATED',
@@ -3821,6 +4236,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           setState(() {
             _discountAttempt++;
             _selectedDiscountId = null;
+            _merchantOfferCode = null;
             _platformDiscountId = null;
             _deliveryBenefitId = null;
             _deliveryBenefitSaving = 0;
