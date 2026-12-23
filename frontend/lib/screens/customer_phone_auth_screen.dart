@@ -334,7 +334,22 @@ class _CustomerPhoneAuthScreenState extends State<CustomerPhoneAuthScreen> {
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 value: accepted,
-                activeColor: AppColors.secondaryDark,
+                checkColor: AppColors.primary,
+                fillColor: WidgetStateProperty.resolveWith((states) {
+                  if (states.contains(WidgetState.selected)) {
+                    return AppColors.secondaryDark;
+                  }
+                  return Colors.grey.shade300;
+                }),
+                side: WidgetStateBorderSide.resolveWith((states) {
+                  if (states.contains(WidgetState.selected)) {
+                    return const BorderSide(
+                      color: AppColors.secondaryDark,
+                      width: 2,
+                    );
+                  }
+                  return BorderSide(color: Colors.grey.shade500, width: 2);
+                }),
                 onChanged:
                     busy || _legalBundle == null
                         ? null

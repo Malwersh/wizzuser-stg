@@ -76,8 +76,46 @@ class SessionService extends ChangeNotifier {
   static const String _accessTokenKey = 'access_token';
   static const String _idTokenKey = 'id_token';
   static const String _refreshTokenKey = 'refresh_token';
+  static const String _tokenFallbackPrefix = 'session_fallback_';
 
   static const String _tag = 'SESSION_SERVICE';
+
+  Future<void> _writeToken(String key, String value, {SharedPreferences? prefs}) async {
+    try {
+      await _secureStorage.write(key: key, value: value);
+    } catch (e) {
+      developer.log('⚠️ SecureStorage write failed for $key: $e', name: _tag);
+    }
+    final sp = prefs ?? await SharedPreferences.getInstance();
+    await sp.setString('$_tokenFallbackPrefix$key', value);
+  }
+
+  Future<String?> _readToken(String key, {SharedPreferences? prefs}) async {
+    try {
+      final secureValue = await _secureStorage.read(key: key);
+      if (secureValue != null && secureValue.isNotEmpty) return secureValue;
+    } catch (e) {
+      developer.log('⚠️ SecureStorage read failed for $key: $e', name: _tag);
+    }
+    final sp = prefs ?? await SharedPreferences.getInstance();
+    return sp.getString('$_tokenFallbackPrefix$key');
+  }
+
+  Future<void> _deleteTokens({SharedPreferences? prefs}) async {
+    for (final key in [_accessTokenKey, _idTokenKey, _refreshTokenKey]) {
+      try {
+        await _secureStorage.delete(key: key);
+      } catch (e) {
+        developer.log('⚠️ SecureStorage delete failed for $key: $e', name: _tag);
+      }
+    }
+    final sp = prefs ?? await SharedPreferences.getInstance();
+    await Future.wait([
+      sp.remove('$_tokenFallbackPrefix$_accessTokenKey'),
+      sp.remove('$_tokenFallbackPrefix$_idTokenKey'),
+      sp.remove('$_tokenFallbackPrefix$_refreshTokenKey'),
+    ]);
+  }
 
   // Getters
   bool get isLoggedIn => _isLoggedIn;
@@ -139,8 +177,8 @@ class SessionService extends ChangeNotifier {
           _currentUserId != account || _refreshToken != refresh) return null;
       _accessToken = access;
       if (id != null) _idToken = id;
-      await _secureStorage.write(key: _accessTokenKey, value: access);
-      if (id != null) await _secureStorage.write(key: _idTokenKey, value: id);
+      await _writeToken(_accessTokenKey, access);
+      if (id != null) await _writeToken(_idTokenKey, id);
       return access;
     } catch (_) {
       return null;
@@ -276,14 +314,12 @@ class SessionService extends ChangeNotifier {
   Future<void> _loadUserSession() async {
     try {
       developer.log('📱 تحميل بيانات جلسة المستخدم...', name: _tag);
-      
-      // Load tokens from secure storage
-      _accessToken = await _secureStorage.read(key: _accessTokenKey);
-      _idToken = await _secureStorage.read(key: _idTokenKey);
-      _refreshToken = await _secureStorage.read(key: _refreshTokenKey);
-      
-      // Load user data from SharedPreferences
+
       final prefs = await SharedPreferences.getInstance();
+      _accessToken = await _readToken(_accessTokenKey, prefs: prefs);
+      _idToken = await _readToken(_idTokenKey, prefs: prefs);
+      _refreshToken = await _readToken(_refreshTokenKey, prefs: prefs);
+
       final userDataString = prefs.getString(_userDataKey);
       
       if (userDataString != null) {
@@ -346,15 +382,15 @@ class SessionService extends ChangeNotifier {
       
       developer.log('✅ تم تحديث الذاكرة المحلية فوراً: userId=$_currentUserId, isGuest=$_isGuest', name: _tag);
 
-      // Save tokens to secure storage
-      await Future.wait([
-        _secureStorage.write(key: _accessTokenKey, value: accessToken),
-        _secureStorage.write(key: _idTokenKey, value: idToken),
-        _secureStorage.write(key: _refreshTokenKey, value: refreshToken),
-      ]);
-
       // Save user data and session state to SharedPreferences
       final prefs = await SharedPreferences.getInstance();
+
+      // Save tokens to secure storage with Android-resilient fallback
+      await Future.wait([
+        _writeToken(_accessTokenKey, accessToken, prefs: prefs),
+        _writeToken(_idTokenKey, idToken, prefs: prefs),
+        _writeToken(_refreshTokenKey, refreshToken, prefs: prefs),
+      ]);
       
       // 🔧 مسح أي بيانات ضيف قديمة أولاً
       await prefs.remove('user_id'); // مسح userId القديم (الضيف)
@@ -838,15 +874,10 @@ class SessionService extends ChangeNotifier {
     try {
       developer.log('🧹 مسح جميع بيانات الجلسة المحلية...', name: _tag);
       
-      // Clear secure storage
-      await Future.wait([
-        _secureStorage.delete(key: _accessTokenKey),
-        _secureStorage.delete(key: _idTokenKey),
-        _secureStorage.delete(key: _refreshTokenKey),
-      ]);
+      final prefs = await SharedPreferences.getInstance();
+      await _deleteTokens(prefs: prefs);
 
       // Clear SharedPreferences (except cart data)
-      final prefs = await SharedPreferences.getInstance();
       await Future.wait([
         prefs.remove(_userDataKey),
         prefs.remove(_currentUserIdKey),
@@ -882,8 +913,9 @@ class SessionService extends ChangeNotifier {
       developer.log('🚨 تنفيذ تنظيف طارئ...', name: _tag);
       
       // Force clear everything
-      await _secureStorage.deleteAll();
-      
+      try {
+        await _secureStorage.deleteAll();
+      } catch (_) {}
       final prefs = await SharedPreferences.getInstance();
       final keys = prefs.getKeys().where((key) => 
           key != _cartDataKey && !key.startsWith('cart_data_')).toList();
@@ -953,13 +985,8 @@ class SessionService extends ChangeNotifier {
   /// مسح بيانات المستخدم فقط (الاحتفاظ بحالة الجلسة)
   Future<void> _clearUserData() async {
     try {
-      await Future.wait([
-        _secureStorage.delete(key: _accessTokenKey),
-        _secureStorage.delete(key: _idTokenKey),
-        _secureStorage.delete(key: _refreshTokenKey),
-      ]);
-
       final prefs = await SharedPreferences.getInstance();
+      await _deleteTokens(prefs: prefs);
       await prefs.remove(_userDataKey);
 
       _accessToken = null;
@@ -1036,11 +1063,7 @@ class SessionService extends ChangeNotifier {
     try {
       developer.log('🧹 مسح التوكينات الآمنة...', name: _tag);
       
-      await Future.wait([
-        _secureStorage.delete(key: _accessTokenKey),
-        _secureStorage.delete(key: _idTokenKey),
-        _secureStorage.delete(key: _refreshTokenKey),
-      ]);
+      await _deleteTokens();
 
       _accessToken = null;
       _idToken = null;

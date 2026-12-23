@@ -345,8 +345,19 @@ class AppTheme {
       ),
 
       checkboxTheme: CheckboxThemeData(
-        fillColor: WidgetStateProperty.all(AppColors.primary),
-        checkColor: WidgetStateProperty.all(AppColors.textOnPrimary),
+        fillColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return AppColors.secondaryDark;
+          }
+          return Colors.grey.shade200;
+        }),
+        checkColor: WidgetStateProperty.all(AppColors.primary),
+        side: WidgetStateBorderSide.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return const BorderSide(color: AppColors.secondaryDark, width: 2);
+          }
+          return BorderSide(color: Colors.grey.shade500, width: 1.8);
+        }),
       ),
     );
   }
