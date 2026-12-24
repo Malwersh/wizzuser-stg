@@ -12,7 +12,7 @@ void main() {
     final proposal = {'expiresAt': expires.toIso8601String(), 'goodsGross':money(7000),
       'discount':money(0),'serviceFee':money(500),'deliveryFee':money(2000),
       'driverTip':money(0),'customerTotal':money(9500),
-      'merchantGift':{'name':'عصير الهدية'}};
+      'merchantGift':{'name':'عصير الهدية','optionSummary':['الحجم: كبير']}};
     bool? accepted;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder:(context) => TextButton(
       onPressed:() async { accepted = await showModalBottomSheet<bool>(context:context,
@@ -23,7 +23,7 @@ void main() {
     await tester.tap(find.text('open')); await tester.pumpAndSettle();
     expect(find.text('مطعم فتوش'), findsOneWidget);
     expect(find.text('2 × صنف الاختبار'), findsOneWidget);
-    expect(find.text('عصير الهدية'), findsOneWidget);
+    expect(find.text('عصير الهدية · الحجم: كبير'), findsOneWidget);
     expect(find.text('تأكيد الطلب • ٩٬٥٠٠ د.ع'), findsOneWidget);
     expect(find.text('٩٬٥٠٠٫٠٠٠ د.ع'), findsNothing);
     expect(tester.takeException(), isNull);

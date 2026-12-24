@@ -190,7 +190,8 @@ async function resolveDiscount({db,branchId,discountId,merchantOfferCode,promoCo
    !allocationFingerprint||pricedGoods?.fingerprint!==allocationFingerprint||pricedGoods.branchId!==branchId||
    !Number.isSafeInteger(raw.selfBudgetIqd)||raw.selfBudgetIqd<1||raw.campaignGroupId!==undefined||
    raw.buyGet!==undefined||raw.mealBundle!==undefined||raw.requiresSharedFunding===true||raw.fundingPolicyId||
-   !gift||Object.keys(gift).sort().join(',')!=='minimumPaidIqd,productId,version'||gift.version!==1||
+   !gift||Object.keys(gift).sort().join(',')!==(Object.hasOwn(gift,'selectedOptions')
+     ? 'minimumPaidIqd,productId,selectedOptions,version' : 'minimumPaidIqd,productId,version')||gift.version!==1||
    typeof gift.productId!=='string'||!/^[-\w]{1,150}$/.test(gift.productId)||
    !Number.isSafeInteger(gift.minimumPaidIqd)||gift.minimumPaidIqd<1||gift.minimumPaidIqd>1_000_000_000
  ))fail('OFFER_GIFT_PREVIEW_ONLY');

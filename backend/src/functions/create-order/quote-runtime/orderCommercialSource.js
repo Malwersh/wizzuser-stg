@@ -186,7 +186,7 @@ function createStagingCommercialSource(options) {
                 const amount = (0, money_1.moneyFromMinor)(snapshot.amount);
                 (0, money_1.toWholeIqdExact)(amount);
                 if (campaign.gift !== undefined) {
-                    const gift = exact(campaign.gift, ['version', 'productId', 'minimumPaidIqd']);
+                    const gift = exact(campaign.gift, ['version', 'productId', 'minimumPaidIqd', ...(Object.hasOwn(campaign.gift ?? {}, 'selectedOptions') ? ['selectedOptions'] : [])]);
                     if (!options.enableFullCash || snapshot.source !== 'MERCHANT' || snapshot.calculationMode !== 'perItem' ||
                         !hasAllocation || campaign.buyGet !== undefined || snapshot.campaignGroupId !== undefined ||
                         campaign.requiresSharedFunding === true || campaign.fundingPolicyId ||
@@ -194,7 +194,7 @@ function createStagingCommercialSource(options) {
                         gift.version !== 1 || !(0, deliveryQuoteRecord_1.quoteEntityIdValid)(gift.productId) || !Number.isSafeInteger(gift.minimumPaidIqd) ||
                         gift.minimumPaidIqd < 1 || gift.minimumPaidIqd > 1000000000)
                         return fail('OFFER_GIFT_UNAVAILABLE');
-                    const quote = await goodsPricing.quoteGift(goods, { productId: gift.productId, minimumPaidIqd: gift.minimumPaidIqd });
+                    const quote = await goodsPricing.quoteGift(goods, { productId: gift.productId, minimumPaidIqd: gift.minimumPaidIqd, ...(Object.hasOwn(gift, 'selectedOptions') ? {selectedOptions: gift.selectedOptions} : {}) });
                     if (!quote.giftLine || quote.discountMinor <= 0 || quote.discountMinor !== amount.minorAmount)
                         return fail('OFFER_GIFT_PRICE_CHANGED');
                     merchantGift = { discountId: snapshot.discountId, line: quote.giftLine };

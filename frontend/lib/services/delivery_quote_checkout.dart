@@ -61,6 +61,9 @@ void validateCommercialCheckoutAmounts(Map proposal, int quotedFeeMinor) {
         gift['referenceMinor'] is! int ||
         gift['referenceMinor'] <= 0 ||
         gift['referenceMinor'] % 1000 != 0 ||
+        (gift.containsKey('optionSummary') &&
+            (gift['optionSummary'] is! List ||
+                (gift['optionSummary'] as List).any((value) => value is! String))) ||
         amount('discount') != BigInt.zero) {
       throw const FormatException('INVALID_MERCHANT_GIFT');
     }
@@ -598,7 +601,8 @@ class DeliveryQuoteCheckout extends ChangeNotifier {
           ) && const ['lineId', 'name', 'referenceMinor', 'quantity'].every(
             (key) => (a['merchantGift'] as Map?)?[key] ==
                 (b['merchantGift'] as Map?)?[key],
-          );
+          ) && jsonEncode((a['merchantGift'] as Map?)?['optionSummary']) ==
+              jsonEncode((b['merchantGift'] as Map?)?['optionSummary']);
           for (var round = 0; round < 3; round++) {
             final usePrepared =
                 round == 0 &&
