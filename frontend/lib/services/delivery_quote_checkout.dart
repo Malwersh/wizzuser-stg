@@ -49,6 +49,25 @@ void validateCommercialCheckoutAmounts(Map proposal, int quotedFeeMinor) {
     }
   }
   BigInt amount(String key) => BigInt.from(proposal[key]['minorAmount'] as int);
+  if (proposal.containsKey('merchantGift')) {
+    final gift = proposal['merchantGift'];
+    if (gift is! Map ||
+        gift['benefitKind'] != 'MERCHANT_GIFT' ||
+        gift['itemId'] is! String ||
+        gift['lineId'] != 'GIFT#${gift['itemId']}' ||
+        gift['quantity'] != 1 ||
+        gift['unitPrice'] != 0 ||
+        gift['netMinor'] != 0 ||
+        gift['referenceMinor'] is! int ||
+        gift['referenceMinor'] <= 0 ||
+        gift['referenceMinor'] % 1000 != 0 ||
+        (gift.containsKey('optionSummary') &&
+            (gift['optionSummary'] is! List ||
+                (gift['optionSummary'] as List).any((value) => value is! String))) ||
+        amount('discount') != BigInt.zero) {
+      throw const FormatException('INVALID_MERCHANT_GIFT');
+    }
+  }
   final tip =
       proposal.containsKey('driverTip') ? amount('driverTip') : BigInt.zero;
   if ((funded
@@ -577,7 +596,11 @@ class DeliveryQuoteCheckout extends ChangeNotifier {
             (k) =>
                 (a[k] as Map?)?['minorAmount'] ==
                 (b[k] as Map?)?['minorAmount'],
-          );
+          ) && const ['lineId', 'name', 'referenceMinor', 'quantity'].every(
+            (key) => (a['merchantGift'] as Map?)?[key] ==
+                (b['merchantGift'] as Map?)?[key],
+          ) && jsonEncode((a['merchantGift'] as Map?)?['optionSummary']) ==
+              jsonEncode((b['merchantGift'] as Map?)?['optionSummary']);
           for (var round = 0; round < 3; round++) {
             final usePrepared =
                 round == 0 &&
