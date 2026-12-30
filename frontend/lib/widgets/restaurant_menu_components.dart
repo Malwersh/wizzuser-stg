@@ -571,6 +571,15 @@ class RestaurantMenuRows extends StatelessWidget {
         < 1120 => 2,
         _ => 3,
       };
+      if (columns > 1 && itemCount == 1) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: SizedBox(width: 320, child: itemBuilder(context, 0)),
+          ),
+        );
+      }
       final gap = columns == 3 ? 26.0 : 22.0;
       return Column(
         children: [
