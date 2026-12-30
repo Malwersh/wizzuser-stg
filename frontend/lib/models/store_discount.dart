@@ -25,6 +25,7 @@ class StoreDiscount {
   final DateTime? validFrom;
   final DateTime? validTo;
   final DiscountTerms terms;
+  final StoreDiscountDiscovery? discovery;
   List<String> get applicableCategoryIds => terms.applicableCategoryIds;
   String get termsSummary => terms.summary(
     minimum: minimumOrderAmount,
@@ -50,12 +51,14 @@ class StoreDiscount {
     this.validFrom,
     this.validTo,
     this.terms = const DiscountTerms(),
+    this.discovery,
   });
 
   factory StoreDiscount.fromJson(Map<String, dynamic> json) {
     return StoreDiscount(
       calculationMode:
           json['calculationMode'] == 'perItem' ? 'perItem' : 'order',
+      pricingRevision: json['pricingRevision']?.toString() ?? '',
       itemPricesValidUntil: DateTime.tryParse(
         json['itemPricesValidUntil']?.toString() ?? '',
       ),
@@ -66,6 +69,10 @@ class StoreDiscount {
               .whereType<MenuUnitPrice>()
               .toList(),
       terms: DiscountTerms.fromJson(json),
+      discovery:
+          json['discovery'] is Map<String, dynamic>
+              ? StoreDiscountDiscovery.fromJson(json['discovery'])
+              : null,
       discountId: (json['discountId'] ?? json['id'] ?? '').toString(),
       businessId: (json['businessId'] ?? '').toString(),
       title: (json['title'] ?? '').toString(),
@@ -125,6 +132,7 @@ class StoreDiscount {
     validFrom: validFrom,
     validTo: validTo,
     terms: terms,
+    discovery: discovery,
   );
 
   /// Matching for discovery only. Final eligibility and price remain server-owned.
@@ -162,6 +170,112 @@ class StoreDiscount {
         return title;
     }
   }
+}
+
+typedef _WeeklyOfferWindow = ({int day, int start, int end});
+
+class StoreDiscountDiscovery {
+  final String area;
+  final List<String> includedRegions, excludedRegions;
+  final List<_WeeklyOfferWindow> _windows;
+  final bool withinWeeklySchedule;
+  final int? maxUnits;
+
+  StoreDiscountDiscovery.fromJson(Map<String, dynamic> json)
+    : area = json['area'] as String? ?? 'unknown',
+      includedRegions =
+          (json['includedRegions'] as List? ?? []).whereType<String>().toList(),
+      excludedRegions =
+          (json['excludedRegions'] as List? ?? []).whereType<String>().toList(),
+      _windows =
+          (json['weeklySchedule'] as List? ?? [])
+              .whereType<Map>()
+              .map(_readWindow)
+              .whereType<_WeeklyOfferWindow>()
+              .toList(),
+      withinWeeklySchedule = json['withinWeeklySchedule'] != false,
+      maxUnits = json['maxUnits'] as int?;
+
+  List<String> get hours => _windows.map(_windowLabel).toList();
+
+  static _WeeklyOfferWindow? _readWindow(Map window) {
+    final day = window['day'];
+    final start = window['startMinute'];
+    final end = window['endMinute'];
+    if (day is! int ||
+        day < 1 ||
+        day > 7 ||
+        start is! int ||
+        start < 0 ||
+        start >= 1440 ||
+        end is! int ||
+        end < 0 ||
+        end > 1440 ||
+        start == end) {
+      return null;
+    }
+    return (day: day, start: start, end: end);
+  }
+
+  // A display hint only. The quote service still decides eligibility.
+  DateTime? nextWindowInBaghdad(DateTime now, {DateTime? offerEndsAt}) {
+    const offset = Duration(hours: 3);
+    final local = now.toUtc().add(offset);
+    final midnight = DateTime.utc(local.year, local.month, local.day);
+    final end = offerEndsAt?.toUtc().add(offset);
+    DateTime? next;
+    for (final window in _windows) {
+      final daysAhead = (window.day - local.weekday) % 7;
+      var start = midnight.add(
+        Duration(days: daysAhead, minutes: window.start),
+      );
+      if (!start.isAfter(local)) start = start.add(const Duration(days: 7));
+      if (end != null && !start.isBefore(end)) continue;
+      if (next == null || start.isBefore(next)) next = start;
+    }
+    return next;
+  }
+
+  static String _windowLabel(_WeeklyOfferWindow window) {
+    const days = [
+      'الاثنين',
+      'الثلاثاء',
+      'الأربعاء',
+      'الخميس',
+      'الجمعة',
+      'السبت',
+      'الأحد',
+    ];
+    String time(int minute) {
+      final clock =
+          '${(minute ~/ 60).toString().padLeft(2, '0')}:${(minute % 60).toString().padLeft(2, '0')}';
+      const digits = '٠١٢٣٤٥٦٧٨٩';
+      return clock.replaceAllMapped(
+        RegExp(r'[0-9]'),
+        (m) => digits[int.parse(m[0]!)],
+      );
+    }
+
+    return '${days[window.day - 1]} ${time(window.start)}–${time(window.end)}${window.end < window.start ? ' (اليوم التالي)' : ''}';
+  }
+
+  String? get regionTerms {
+    if (area == 'unrestricted') return null;
+    return [
+      if (includedRegions.isNotEmpty)
+        'للتوصيل داخل ${includedRegions.join('، ')}',
+      if (excludedRegions.isNotEmpty) 'باستثناء ${excludedRegions.join('، ')}',
+      if (includedRegions.isEmpty && excludedRegions.isEmpty)
+        'لمناطق توصيل محددة',
+    ].join(' • ');
+  }
+
+  String? get currentRestriction =>
+      area == 'outside'
+          ? 'العرض غير متاح لعنوان التوصيل الحالي'
+          : !withinWeeklySchedule
+          ? 'العرض متاح في أوقات محددة'
+          : null;
 }
 
 class MenuUnitPrice {

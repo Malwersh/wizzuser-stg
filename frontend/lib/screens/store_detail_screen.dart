@@ -1,4 +1,3 @@
-import '../widgets/store_menu_offers.dart';
 import '../widgets/basket_invoice.dart';
 import '../widgets/rotating_search_hint.dart';
 import '../models/menu_classification_focus.dart';
@@ -7,11 +6,14 @@ import '../widgets/platform_benefits_sheet.dart';
 import '../models/store_offer_slot.dart';
 import '../services/platform_benefits_service.dart';
 import '../widgets/store_offers_section.dart';
+import '../widgets/restaurant_offer_catalog.dart';
+import '../widgets/menu_item_price.dart';
 import '../services/pending_offer.dart';
 import '../models/interface_layout.dart';
 import '../services/interface_layout_service.dart';
 import '../services/discovery_history.dart';
 import '../services/session_service.dart';
+import '../services/browsing_location_service.dart';
 import '../widgets/interface_product_section.dart';
 import '../services/menu_offer_pricing.dart';
 import '../widgets/discovery/customer_components.dart';
@@ -20,7 +22,6 @@ import '../utils/currency_format.dart';
 import '../services/storefront_pricing.dart';
 import '../widgets/storefront_value.dart';
 import 'dart:developer' as developer;
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
 import 'package:flutter/services.dart';
@@ -92,10 +93,18 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
 
   /// ارتفاع الهيدر الموسع (صورة الغلاف)
   static const double _kExpandedHeight = 218.0;
-  List<StoreDiscount> _menuOffers = [];
+  List<StoreDiscount> _storeOffers = [], _eligibleMenuOffers = [];
   List<StoreOffer> _benefitOfferCards = [];
+  List<StoreOffer> _layoutOfferCards = [];
+  int _layoutOfferAttempt = 0;
   String? _offerCardScope;
-  Timer? _menuPriceRefresh;
+  Timer? _menuPriceRefresh, _offerExpiry;
+  StreamSubscription? _offerAddressSubscription;
+  bool _loadingMerchantOffers = true, _merchantOffersFailed = false;
+  String? _merchantOfferScope;
+
+  String get _currentMerchantOfferScope =>
+      '${InterfaceLayoutService.instance.scope}:${widget.store.id}';
 
   /// منع تعارض الـ scroll-spy مع التنقل عبر التبويبات
   bool _isTabTapScrolling = false;
@@ -112,6 +121,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
   String? _error;
   final Map<String, GlobalKey> _keys = {};
   bool _openedInitialCategory = false;
+  bool _menuOffersOnly = false;
   bool _openedClassification = false, _classificationDismissed = false;
   final _classificationKey = GlobalKey();
   bool _dataLoaded = false; // إضافة متغير لتتبع حالة التحميل
@@ -212,6 +222,10 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) DiscoveryHistory.instance.viewedStore(widget.store.id);
     });
+    SessionService.instance.addListener(_onOfferScopeChanged);
+    BrowsingLocationService.instance.addListener(_onOfferScopeChanged);
+    _offerAddressSubscription = DeliveryAddressManager.instance.addressStream
+        .listen((_) => _onOfferScopeChanged());
     _loadMenuOffers();
     _menuPriceRefresh = Timer.periodic(const Duration(seconds: 45), (_) {
       if (mounted &&
@@ -262,6 +276,10 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
   @override
   void dispose() {
     developer.log('🗑️ StoreDetailScreen dispose');
+    SessionService.instance.removeListener(_onOfferScopeChanged);
+    BrowsingLocationService.instance.removeListener(_onOfferScopeChanged);
+    _offerAddressSubscription?.cancel();
+    _offerExpiry?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _tabController?.dispose();
     _scrollCtrl.dispose();
@@ -598,6 +616,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
 
   Future<void> _loadInterface({bool force = false, bool apply = true}) async {
     final owner = InterfaceLayoutService.instance.scope;
+    final attempt = ++_layoutOfferAttempt;
     try {
       final layout = await InterfaceLayoutService.instance.load(
         'store',
@@ -605,11 +624,14 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
         force: force,
       );
       if (mounted &&
-          owner == InterfaceLayoutService.instance.scope &&
-          _interfaceSession.accept(owner, layout, apply: apply)) {
-        _benefitOfferCards = [];
-        _offerCardScope = owner;
-        setState(() {});
+          attempt == _layoutOfferAttempt &&
+          owner == InterfaceLayoutService.instance.scope) {
+        _interfaceSession.accept(owner, layout, apply: apply);
+        setState(() {
+          _layoutOfferCards = layout.offers;
+          _benefitOfferCards = [];
+          _offerCardScope = owner;
+        });
         if (SessionService.instance.isLoggedIn &&
             layout.sections.any(
               (s) =>
@@ -619,7 +641,9 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
           final service = PlatformBenefitsService();
           try {
             final benefits = await service.load(branchId: widget.store.id);
-            if (mounted && owner == InterfaceLayoutService.instance.scope)
+            if (mounted &&
+                attempt == _layoutOfferAttempt &&
+                owner == InterfaceLayoutService.instance.scope) {
               setState(
                 () =>
                     _benefitOfferCards =
@@ -634,6 +658,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                             .map(StoreOffer.fromBenefit)
                             .toList(),
               );
+            }
           } catch (_) {
             /* Existing merchant/platform offers remain independent of benefit loading. */
           } finally {
@@ -642,40 +667,66 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
         }
       }
     } catch (_) {
-      /* Built-in safe menu remains available. */
+      if (mounted &&
+          attempt == _layoutOfferAttempt &&
+          owner == InterfaceLayoutService.instance.scope) {
+        setState(() {
+          _layoutOfferCards = [];
+          _benefitOfferCards = [];
+        });
+      }
     }
   }
 
   List<InterfaceSection> _storeSections() {
-    if (_interfaceLayout?.configured == true) return _interfaceLayout!.sections;
+    final merchantOffers = InterfaceSection.fromJson({
+      'id': 'merchant-offers',
+      'title': 'عروض المطعم',
+      'source': 'offers',
+      'offerSlot': {
+        'sources': ['merchant', 'shared'],
+        'showSource': false,
+      },
+    });
+    final layout = _interfaceLayout;
+    if (layout?.configured == true) {
+      return [
+        merchantOffers,
+        ...layout!.sections.where(
+          (section) =>
+              section.id != merchantOffers.id && section.source != 'discounted',
+        ),
+      ];
+    }
     return [
-          {'id': 'offers', 'title': 'عروض المطعم', 'source': 'offers'},
-          {
-            'id': 'discounted',
-            'title': 'أسعار تستحق التجربة',
-            'source': 'discounted',
-          },
-          {'id': 'last', 'title': 'طلبك الأخير من هنا', 'source': 'lastOrder'},
-          {
-            'id': 'featured',
-            'title': 'مختارات من القائمة',
-            'source': 'featured',
-          },
-          {
-            'id': 'menu',
-            'title': 'استكشف القائمة',
-            'source': 'menu',
-            'layout': 'vertical',
-          },
-        ]
-        .map(
-          (j) => InterfaceSection.fromJson({
-            ...j,
-            'limit': 12,
-            'deduplicate': true,
-          }),
-        )
-        .toList();
+      merchantOffers,
+      ...[
+            {
+              'id': 'last',
+              'title': 'طلبك الأخير من هنا',
+              'source': 'lastOrder',
+            },
+            {
+              'id': 'featured',
+              'title': 'مختارات من القائمة',
+              'source': 'featured',
+            },
+            {
+              'id': 'menu',
+              'title': 'استكشف القائمة',
+              'source': 'menu',
+              'layout': 'vertical',
+            },
+          ]
+          .map(
+            (j) => InterfaceSection.fromJson({
+              ...j,
+              'limit': 12,
+              'deduplicate': true,
+            }),
+          )
+          .toList(),
+    ];
   }
 
   List<Widget> _buildStoreSections() {
@@ -683,20 +734,39 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
         seen = <String>{},
         all = _categoryProducts.values.expand((p) => p).toList();
     final history = DiscoveryHistory.instance, now = DateTime.now();
-    final discounted =
-        all
-            .where(
-              (p) => _menuOffers.any(
-                (o) => o.includesMenuItem(
-                  itemId: p.id,
-                  categoryId: p.categoryId,
-                  branchId: widget.store.id,
-                  now: now,
-                ),
-              ),
+    final productOffers = indexStoreOffersByProduct(
+      offers: _storeOffers.map(StoreOffer.fromMerchantDiscount),
+      productCategories: {
+        for (final product in all) product.id: product.categoryId,
+      },
+      now: now,
+    );
+    final discoveredOffers = {
+      for (final discount in _storeOffers)
+        discount.discountId: StoreOffer.fromMerchantDiscount(discount),
+    };
+    final eligiblePrices = <String, PricedMenuOffer>{
+      for (final product in all)
+        if (MenuOfferPricing.instance.price(
+              widget.store.id,
+              product.id,
+              product.price,
             )
-            .map((p) => p.id)
-            .toSet();
+            case final price?)
+          if (price.unit.netFils < price.unit.originalFils) product.id: price,
+    };
+    for (final entry in eligiblePrices.entries) {
+      final offer = discoveredOffers[entry.value.offer.discountId];
+      if (offer == null || !offer.live(now)) continue;
+      final matches = productOffers[entry.key] ?? const <StoreOffer>[];
+      if (!matches.any((match) => match.key == offer.key)) {
+        productOffers[entry.key] = [...matches, offer];
+      }
+    }
+    final discounted = {...productOffers.keys, ...eligiblePrices.keys};
+    final offerFilter = _menuOffersOnly && discounted.isNotEmpty;
+    Widget? offerBadge(ProductModel product) =>
+        _menuOfferBadge(product, productOffers[product.id] ?? const []);
     for (final section in _storeSections()) {
       if (!section.visible(SessionService.instance.isLoggedIn, now)) continue;
       if ([
@@ -762,16 +832,67 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
           );
         }
         if (section.source == 'menu' || section.source == 'menuTabs') {
-          output.add(_buildStickyHeader());
+          output.add(_buildStickyHeader(discounted.length, offerFilter));
         }
         if (section.source == 'menu' || section.source == 'menuContent') {
           output.add(
             SliverToBoxAdapter(
               child: Column(
-                children:
-                    _categoryProducts.keys
-                        .map(_buildIntegratedSection)
-                        .toList(),
+                children: [
+                  if (offerFilter)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        18,
+                        4,
+                        18,
+                        4,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              offerText(
+                                context,
+                                'أصناف عليها عروض',
+                                'Items on offer',
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed:
+                                () => setState(() => _menuOffersOnly = false),
+                            child: Text(
+                              offerText(
+                                context,
+                                'عرض كامل القائمة',
+                                'Show full menu',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  for (final entry in _categoryProducts.entries)
+                    if (!offerFilter ||
+                        entry.value.any(
+                          (product) => discounted.contains(product.id),
+                        ))
+                      _buildIntegratedSection(
+                        entry.key,
+                        offerFilter
+                            ? entry.value
+                                .where(
+                                  (product) => discounted.contains(product.id),
+                                )
+                                .toList()
+                            : entry.value,
+                        (product) => _menuOfferBadge(
+                          product,
+                          productOffers[product.id] ?? const [],
+                          inline: true,
+                        ),
+                      ),
+                ],
               ),
             ),
           );
@@ -779,7 +900,38 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
         continue;
       }
       if (section.source == 'offers') {
-        output.add(SliverToBoxAdapter(child: _buildOfferSlot(section)));
+        final merchantSection = section.id == 'merchant-offers';
+        output.add(
+          SliverToBoxAdapter(
+            child:
+                merchantSection &&
+                        _storeOffers.isEmpty &&
+                        _loadingMerchantOffers
+                    ? const Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 8,
+                      ),
+                      child: LinearProgressIndicator(),
+                    )
+                    : merchantSection && _merchantOffersFailed
+                    ? TextButton.icon(
+                      onPressed: _loadMenuOffers,
+                      icon: const Icon(Icons.refresh),
+                      label: Text(
+                        offerText(
+                          context,
+                          'تعذّر تحميل عروض المطعم. أعد المحاولة',
+                          'Could not load restaurant offers. Try again.',
+                        ),
+                      ),
+                    )
+                    : _buildOfferSlot(
+                      section,
+                      merchantSection: merchantSection,
+                    ),
+          ),
+        );
         continue;
       }
       final products = selectInterfaceProducts(
@@ -798,6 +950,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
           child: InterfaceProductSection(
             section: section,
             products: products,
+            offerBadge: offerBadge,
             available:
                 (p) =>
                     _canRestaurantAcceptOrders() &&
@@ -834,7 +987,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                     ? List<Map<String, dynamic>>.from(appState.cartItems)
                     : const [],
             child: Directionality(
-              textDirection: ui.TextDirection.rtl,
+              textDirection: Directionality.of(context),
               child: Stack(
                 children: [
                   Scaffold(
@@ -1344,7 +1497,23 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
   }
 
   /// 2) بانر "مغلق/مشغول" — تبقى الصفحة مفتوحة لكن الطلب معطل
-  Widget _buildStickyHeader() {
+  void _scrollToMenuCategory(String category) {
+    final target = _keys[category]?.currentContext;
+    if (target == null) return;
+    _isTabTapScrolling = true;
+    Scrollable.ensureVisible(
+      target,
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.easeInOut,
+    ).then((_) {
+      Future.delayed(
+        const Duration(milliseconds: 120),
+        () => _isTabTapScrolling = false,
+      );
+    });
+  }
+
+  Widget _buildStickyHeader(int offerCount, bool offerFilter) {
     final headerHeight = _tabController != null ? 66.0 : 0.0;
 
     return SliverPersistentHeader(
@@ -1360,84 +1529,98 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                 Expanded(
                   child: Material(
                     color: Colors.white,
-                    child: StoreMenuOffers(
-                      products:
-                          _categoryProducts.values.expand((p) => p).toList(),
-                      branch: widget.store.id,
-                      storeName: widget.store.name,
-                      available:
-                          (p) =>
-                              _canRestaurantAcceptOrders() &&
-                              _getDishAvailability(p).isAvailable,
-                      reason: (p) => _getDishAvailability(p).reasonText,
-                      onOpen: _openMenuProduct,
-                      onAdd: _addToCart,
-                      menuTabs: TabBar(
-                        controller: _tabController,
-                        isScrollable: true,
-                        labelColor: AppColors.secondary,
-                        unselectedLabelColor: Colors.black87,
-                        dividerColor: Colors.transparent,
-                        indicatorSize: TabBarIndicatorSize.tab,
-                        indicator: const UnderlineTabIndicator(
-                          borderSide: BorderSide(
-                            color: AppColors.secondary,
-                            width: 3,
-                          ),
-                          insets: EdgeInsets.symmetric(horizontal: 12),
-                        ),
-                        indicatorPadding: EdgeInsets.zero,
-                        labelStyle: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                        ),
-                        unselectedLabelStyle: const TextStyle(
-                          fontWeight: FontWeight.normal,
-                          fontSize: 14,
-                        ),
-                        tabAlignment: TabAlignment.start,
-                        labelPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                        ),
-                        tabs:
-                            _categoryProducts.keys
-                                .map(
-                                  (category) => Tab(
-                                    child: Text(
-                                      _displayCategoryTitle(
-                                        category,
-                                        maxChars: 22,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.center,
-                                    ),
+                    child: Row(
+                      children: [
+                        if (offerCount > 0)
+                          Flexible(
+                            child: TextButton(
+                              style: TextButton.styleFrom(
+                                foregroundColor: const Color(0xFF235C86),
+                                backgroundColor:
+                                    offerFilter
+                                        ? const Color(0xFFFFF2BF)
+                                        : Colors.transparent,
+                              ),
+                              onPressed:
+                                  () => setState(
+                                    () => _menuOffersOnly = !offerFilter,
                                   ),
-                                )
-                                .toList(),
-                        onTap: (index) {
-                          final categoryName = _categoryProducts.keys.elementAt(
-                            index,
-                          );
-                          final key = _keys[categoryName];
-                          if (key?.currentContext != null) {
-                            _isTabTapScrolling = true;
-                            Scrollable.ensureVisible(
-                              key!.currentContext!,
-                              duration: const Duration(milliseconds: 400),
-                              curve: Curves.easeInOut,
-                            ).then((_) {
-                              Future.delayed(
-                                const Duration(milliseconds: 120),
-                                () {
-                                  _isTabTapScrolling = false;
-                                },
+                              child: Text(
+                                offerText(
+                                  context,
+                                  'عروض الأصناف (${formatArabicNumber(offerCount)})',
+                                  'Item offers ($offerCount)',
+                                ),
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        Expanded(
+                          child: TabBar(
+                            controller: _tabController,
+                            isScrollable: true,
+                            labelColor: AppColors.secondary,
+                            unselectedLabelColor: Colors.black87,
+                            dividerColor: Colors.transparent,
+                            indicatorSize: TabBarIndicatorSize.tab,
+                            indicator: const UnderlineTabIndicator(
+                              borderSide: BorderSide(
+                                color: AppColors.secondary,
+                                width: 3,
+                              ),
+                              insets: EdgeInsets.symmetric(horizontal: 12),
+                            ),
+                            indicatorPadding: EdgeInsets.zero,
+                            labelStyle: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                            unselectedLabelStyle: const TextStyle(
+                              fontWeight: FontWeight.normal,
+                              fontSize: 14,
+                            ),
+                            tabAlignment: TabAlignment.start,
+                            labelPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                            ),
+                            tabs:
+                                _categoryProducts.keys
+                                    .map(
+                                      (category) => Tab(
+                                        child: Text(
+                                          _displayCategoryTitle(
+                                            category,
+                                            maxChars: 22,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                            onTap: (index) {
+                              final category = _categoryProducts.keys.elementAt(
+                                index,
                               );
-                            });
-                          }
-                          HapticFeedback.lightImpact();
-                        },
-                      ),
+                              if (offerFilter &&
+                                  _keys[category]?.currentContext == null) {
+                                setState(() => _menuOffersOnly = false);
+                                WidgetsBinding.instance.addPostFrameCallback((
+                                  _,
+                                ) {
+                                  if (mounted) _scrollToMenuCategory(category);
+                                });
+                              } else {
+                                _scrollToMenuCategory(category);
+                              }
+                              HapticFeedback.lightImpact();
+                            },
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -1733,93 +1916,149 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
   }
 
   /// بناء قسم متكامل داخل الحاوية الموحدة بحواف مستديرة
-  Widget _buildIntegratedSection(String title) {
-    final products = _categoryProducts[title] ?? [];
-
-    return Container(
+  Widget _buildIntegratedSection(
+    String title,
+    List<ProductModel> products,
+    Widget? Function(ProductModel) offerBadge,
+  ) {
+    final appState = context.watch<AppStateProvider>();
+    final ordersOpen = _canRestaurantAcceptOrders();
+    final arabic = Localizations.localeOf(context).languageCode == 'ar';
+    final firstSection = _categoryProducts.keys.first == title;
+    return LayoutBuilder(
       key: _keys[title],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // خط فاصل بين الأقسام (عدا القسم الأول)
-          if (_categoryProducts.keys.first != title)
-            Container(
-              margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              height: 1,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    Colors.transparent,
-                    Colors.grey[300]!,
-                    Colors.transparent,
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final gutter = switch (width) {
+          < 360 => 13.0,
+          < 600 => 18.0,
+          < 1024 => 26.0,
+          < 1280 => 34.0,
+          _ => 40.0,
+        };
+        const columnGap = 24.0;
+        final contentWidth = width - 2 * gutter;
+        final columns = switch (contentWidth) {
+          < 650 => 1,
+          < 1250 => 2,
+          _ => 3,
+        };
+        final itemWidth = (contentWidth - (columns - 1) * columnGap) / columns;
+        final lastRowStart = ((products.length - 1) ~/ columns) * columns;
+        final rowPadding = contentWidth < 460 ? 10.0 : 13.0;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(gutter, firstSection ? 0 : 9, gutter, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!firstSection)
+                const Divider(height: 1, color: Color(0xFFDCE3E8)),
+              Padding(
+                padding: const EdgeInsets.only(top: 17, bottom: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title.trim(),
+                        style: TextStyle(
+                          fontSize:
+                              contentWidth >= 900
+                                  ? 24
+                                  : contentWidth >= 460
+                                  ? 23
+                                  : 21,
+                          height: 1.45,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF132C45),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEEF2F5),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          arabic
+                              ? formatArabicNumber(products.length)
+                              : '${products.length}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            height: 1.4,
+                            color: Color(0xFF687B8A),
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
-            ),
-
-          // عنوان القسم
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _displayCategoryTitle(title, maxChars: 40),
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.black,
+              Wrap(
+                spacing: columnGap,
+                children: [
+                  for (final (index, product) in products.indexed)
+                    Builder(
+                      builder: (context) {
+                        final availability = _getDishAvailability(product);
+                        final lines =
+                            appState.cart.items
+                                .where(
+                                  (line) =>
+                                      line.storeId == widget.store.id &&
+                                      line.dish.id == product.id,
+                                )
+                                .take(2)
+                                .toList();
+                        final line = lines.length == 1 ? lines.single : null;
+                        return Container(
+                          width: itemWidth,
+                          padding: EdgeInsets.symmetric(vertical: rowPadding),
+                          decoration:
+                              index < lastRowStart
+                                  ? const BoxDecoration(
+                                    border: Border(
+                                      bottom: BorderSide(
+                                        color: Color(0xFFEDF0F2),
+                                      ),
+                                    ),
+                                  )
+                                  : null,
+                          child: RestaurantMenuTile(
+                            product: product,
+                            offerBadge: offerBadge(product),
+                            detailsFirst: true,
+                            menuContentWidth: contentWidth,
+                            showOfferCondition: true,
+                            available: availability.isAvailable && ordersOpen,
+                            unavailableReason: availability.reasonText,
+                            quantity: line?.quantity ?? 0,
+                            onRemove:
+                                line == null
+                                    ? null
+                                    : () => appState.changeCartLineQuantity(
+                                      line,
+                                      -1,
+                                    ),
+                            onDetails: () => _openMenuProduct(product),
+                            onAdd: () => _addToCart(product),
+                          ),
+                        );
+                      },
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    formatArabicNumber(products.length),
-                    style: TextStyle(
-                      fontSize: 15,
-                      color: Colors.black,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ),
-
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Column(
-              children: [
-                for (final product in products)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: RestaurantMenuTile(
-                      product: product,
-                      available:
-                          _getDishAvailability(product).isAvailable &&
-                          _canRestaurantAcceptOrders(),
-                      unavailableReason:
-                          _getDishAvailability(product).reasonText,
-                      onDetails: () => _openMenuProduct(product),
-                      onAdd: () => _addToCart(product),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -1847,9 +2086,101 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     );
   }
 
-  int _menuOfferAttempt = 0;
+  int _menuOfferAttempt = 0, _discoveryAttempt = 0;
+  void _onOfferScopeChanged() {
+    if (!mounted || _merchantOfferScope == _currentMerchantOfferScope) return;
+    _closeOfferSheet();
+    _menuOffersOnly = false;
+    _loadMenuOffers();
+    _loadInterface(force: true);
+  }
+
   Future<void> _loadMenuOffers() async {
+    await Future.wait([_loadStoreOfferDiscovery(), _loadEligibleMenuOffers()]);
+  }
+
+  Future<void> _loadStoreOfferDiscovery() async {
+    final attempt = ++_discoveryAttempt;
+    final scope = _currentMerchantOfferScope;
+    final branch = widget.store.id;
+    if (_merchantOfferScope != scope || _merchantOffersFailed) {
+      _offerExpiry?.cancel();
+      MenuOfferPricing.instance.absorb(branch, []);
+      setState(() {
+        _merchantOfferScope = scope;
+        _storeOffers = [];
+        _eligibleMenuOffers = [];
+        _loadingMerchantOffers = true;
+        _merchantOffersFailed = false;
+      });
+    }
+    try {
+      final offers = await OrderService().getStoreDiscounts(
+        branch,
+        addressId: DeliveryAddressManager.instance.activeAddress?.addressId,
+        discoverInStore: true,
+      );
+      if (!mounted ||
+          attempt != _discoveryAttempt ||
+          scope != _currentMerchantOfferScope)
+        return;
+      if (_offerSheetRoute != null &&
+          (offers.length != _storeOffers.length ||
+              offers.any(
+                (offer) =>
+                    !_storeOffers.any(
+                      (previous) =>
+                          previous.discountId == offer.discountId &&
+                          previous.pricingRevision == offer.pricingRevision,
+                    ),
+              ))) {
+        _closeOfferSheet();
+      }
+      _offerExpiry?.cancel();
+      final ends =
+          offers
+              .map((offer) => offer.validTo)
+              .nonNulls
+              .where((date) => date.isAfter(DateTime.now()))
+              .toList()
+            ..sort();
+      if (ends.isNotEmpty) {
+        _offerExpiry = Timer(ends.first.difference(DateTime.now()), () {
+          if (!mounted) return;
+          setState(
+            () => _storeOffers.removeWhere(
+              (offer) => offer.validTo?.isAfter(DateTime.now()) == false,
+            ),
+          );
+          _closeOfferSheet();
+          _loadMenuOffers();
+        });
+      }
+      setState(() {
+        _storeOffers = offers;
+        _loadingMerchantOffers = false;
+        _merchantOffersFailed = false;
+      });
+    } catch (_) {
+      if (!mounted ||
+          attempt != _discoveryAttempt ||
+          scope != _currentMerchantOfferScope)
+        return;
+      _offerExpiry?.cancel();
+      _closeOfferSheet();
+      setState(() {
+        _storeOffers = [];
+        _loadingMerchantOffers = false;
+        _merchantOffersFailed = true;
+      });
+    }
+  }
+
+  Future<void> _loadEligibleMenuOffers() async {
     final attempt = ++_menuOfferAttempt;
+    final scope = _currentMerchantOfferScope;
+    final branch = widget.store.id;
+    final address = DeliveryAddressManager.instance.activeAddress?.addressId;
     try {
       final ids =
           _categoryProducts.values
@@ -1865,57 +2196,83 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                 for (var i = 0; i < ids.length; i += 40)
                   ids.skip(i).take(40).toList(),
               ];
-      for (final group in groups) {
+      for (var index = 0; index < groups.length; index++) {
         final offers = await OrderService().getStoreDiscounts(
-          widget.store.id,
-          addressId: DeliveryAddressManager.instance.activeAddress?.addressId,
-          itemIds: group,
+          branch,
+          addressId: address,
+          itemIds: groups[index],
         );
-        for (final offer in offers) {
-          final old = merged[offer.discountId];
-          if (old == null || old.pricingRevision != offer.pricingRevision) {
-            merged[offer.discountId] = offer;
-          } else {
-            merged[offer.discountId] = offer.withItemPrices([
-              ...old.itemPrices,
-              ...offer.itemPrices,
-            ], validUntil: old.itemPricesValidUntil);
-          }
+        if (!mounted ||
+            attempt != _menuOfferAttempt ||
+            scope != _currentMerchantOfferScope) {
+          return;
         }
+        if (index == 0) {
+          merged.addEntries(
+            offers.map((offer) => MapEntry(offer.discountId, offer)),
+          );
+          continue;
+        }
+        final page = {for (final offer in offers) offer.discountId: offer};
+        merged.removeWhere(
+          (id, prior) => page[id]?.pricingRevision != prior.pricingRevision,
+        );
+        merged.updateAll((id, prior) {
+          final latest = page[id]!;
+          final priorExpiry = prior.itemPricesValidUntil;
+          final latestExpiry = latest.itemPricesValidUntil;
+          final expiry =
+              latestExpiry == null ||
+                      (priorExpiry != null &&
+                          priorExpiry.isBefore(latestExpiry))
+                  ? priorExpiry
+                  : latestExpiry;
+          return latest.withItemPrices([
+            ...prior.itemPrices,
+            ...latest.itemPrices,
+          ], validUntil: expiry);
+        });
       }
-      if (mounted && attempt == _menuOfferAttempt) {
-        final offers = merged.values.toList();
-        MenuOfferPricing.instance.absorb(widget.store.id, offers);
-        setState(() => _menuOffers = offers);
+      if (!mounted ||
+          attempt != _menuOfferAttempt ||
+          scope != _currentMerchantOfferScope) {
+        return;
       }
+      final offers = merged.values.toList();
+      MenuOfferPricing.instance.absorb(branch, offers);
+      setState(() => _eligibleMenuOffers = offers);
     } catch (_) {
-      if (mounted && attempt == _menuOfferAttempt) {
-        MenuOfferPricing.instance.absorb(widget.store.id, []);
-        setState(() => _menuOffers = []);
-      }
+      if (!mounted ||
+          attempt != _menuOfferAttempt ||
+          scope != _currentMerchantOfferScope)
+        return;
+      MenuOfferPricing.instance.absorb(branch, []);
+      setState(() => _eligibleMenuOffers = []);
     }
   }
 
   List<StoreOffer> get _presentationOffers {
     final offers = <String, StoreOffer>{
-      for (final discount in _menuOffers)
+      for (final discount in _eligibleMenuOffers)
         if (discount.discountId.isNotEmpty)
           'merchant:${discount.discountId}': StoreOffer.fromMerchantDiscount(
             discount,
           ),
     };
-    for (final offer in _interfaceLayout?.offers ?? const <StoreOffer>[]) {
-      offers[offer.key] = offer;
-    }
     if (_offerCardScope == InterfaceLayoutService.instance.scope) {
-      for (final offer in _benefitOfferCards) {
-        offers[offer.key] = offer;
+      for (final offer in [..._layoutOfferCards, ..._benefitOfferCards]) {
+        if (offer.source != 'merchant') {
+          offers.putIfAbsent(offer.key, () => offer);
+        }
       }
     }
     return offers.values.toList();
   }
 
-  Widget _buildOfferSlot(InterfaceSection section) {
+  Widget _buildOfferSlot(
+    InterfaceSection section, {
+    required bool merchantSection,
+  }) {
     final oldTitle = [
       'عروض الطلب',
       'عروض على طلبك',
@@ -1925,108 +2282,456 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
         oldTitle
             ? (widget.store.businessType == null ||
                     widget.store.businessType == 'restaurant'
-                ? 'عروض المطعم'
-                : 'عروض المتجر')
+                ? offerText(context, 'عروض المطعم', 'Restaurant offers')
+                : offerText(context, 'عروض المتجر', 'Store offers'))
             : section.title;
+    final offers =
+        merchantSection
+            ? _storeOffers.map(StoreOffer.fromMerchantDiscount).toList()
+            : _presentationOffers;
     return StoreOffersSection(
       title: title,
       description: section.description,
       config: section.offerSlot,
-      offers: _presentationOffers,
+      offers: offers,
+      compact: merchantSection,
+      onShowAll: merchantSection ? () => _showAllMerchantOffers(section) : null,
       onDetails: _showSlotOfferDetails,
       onBrowse: _browseSlotOffer,
     );
   }
 
-  void _showSlotOfferDetails(StoreOffer offer) {
-    if (!offer.live(DateTime.now())) return;
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+  void _showAllMerchantOffers(InterfaceSection section) => _showOfferList(
+    () => section.offerSlot.select(
+      _storeOffers.map(StoreOffer.fromMerchantDiscount).toList(),
+      DateTime.now(),
+      preview: false,
+    ),
+  );
+
+  Widget? _menuOfferBadge(
+    ProductModel product,
+    List<StoreOffer> offers, {
+    bool inline = false,
+  }) {
+    if (offers.isEmpty) return null;
+    final direct = MenuOfferPricing.instance.price(
+      widget.store.id,
+      product.id,
+      product.price,
+    );
+    final preferred =
+        offers
+            .where((offer) => offer.id == direct?.offer.discountId)
+            .firstOrNull ??
+        offers.first;
+    final confirmed =
+        direct?.offer.discountId == preferred.id &&
+        direct!.unit.netFils < direct.unit.originalFils;
+    final restricted = offerRestriction(context, preferred) != null;
+    final conditional = restricted || !confirmed;
+    final headline = offerHeadline(context, preferred);
+    final label =
+        confirmed
+            ? headline
+            : inline
+            ? offerText(context, '$headline بشروط', '$headline · Terms apply')
+            : offerText(context, 'عرض بشروط', 'Offer terms');
+    final color =
+        inline
+            ? (restricted ? const Color(0xFF516474) : const Color(0xFF6D5110))
+            : (conditional ? const Color(0xFF624B13) : const Color(0xFF0B3054));
+    final others = offers.length - 1;
+    final suffix =
+        others > 0
+            ? ' +${offerText(context, formatArabicNumber(others), '$others')}'
+            : '';
+    return Semantics(
+      button: true,
+      label: offerText(
+        context,
+        'عروض ${product.name}',
+        '${product.name} offers',
       ),
-      builder:
-          (sheetContext) => SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    offer.headline,
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.secondary,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    offer.title,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (offer.description.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    Text(offer.description),
-                  ],
-                  const SizedBox(height: 16),
-                  Text(
-                    offer.fullTerms,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      height: 1.8,
-                      color: Color(0xFF536175),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'تُراجع الأهلية والسعر النهائي عند التطبيق في السلة.',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF647184)),
-                  ),
-                  const SizedBox(height: 16),
-                  if (offer.kind == 'items')
-                    TextButton.icon(
-                      onPressed: () {
-                        Navigator.pop(sheetContext);
-                        _browseSlotOffer(offer);
-                      },
-                      icon: const Icon(Icons.restaurant_menu),
-                      label: const Text('شاهد الأصناف المشمولة'),
-                    ),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: () {
-                        Navigator.pop(sheetContext);
-                        _selectSlotOffer(offer);
-                      },
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.secondary,
-                        foregroundColor: Colors.white,
-                      ),
-                      child: Text(
-                        offer.source == 'benefit'
-                            ? 'استعرض الميزة واستخدمها'
-                            : 'اختيار هذا العرض',
-                      ),
-                    ),
-                  ),
+      child: Material(
+        color:
+            inline
+                ? (conditional
+                    ? const Color(0xFFF4F6F8)
+                    : const Color(0xFFFFF3C1))
+                : (conditional
+                    ? const Color(0xFFFFF4C5)
+                    : const Color(0xFFFFCB27)),
+        borderRadius: BorderRadius.circular(5),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(5),
+          onTap: () {
+            List<StoreOffer> current() {
+              final now = DateTime.now();
+              final price = MenuOfferPricing.instance.price(
+                widget.store.id,
+                product.id,
+                product.price,
+              );
+              final seen = <String>{};
+              return _storeOffers
+                  .map(StoreOffer.fromMerchantDiscount)
+                  .where(
+                    (offer) =>
+                        offer.live(now) &&
+                        (offer.includes(product.id, product.categoryId) ||
+                            price?.offer.discountId == offer.id) &&
+                        seen.add(offer.key),
+                  )
+                  .toList();
+            }
+
+            final offers = current();
+            if (offers.length == 1) {
+              _showSlotOfferDetails(offers.single);
+            } else if (offers.isNotEmpty) {
+              _showOfferList(current, itemName: product.name);
+            }
+          },
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: 7,
+              vertical: inline ? 4 : 5,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (inline) ...[
+                  Icon(Icons.sell_outlined, color: color, size: 14),
+                  const SizedBox(width: 4),
                 ],
-              ),
+                Flexible(
+                  child: Text(
+                    '$label$suffix',
+                    maxLines: inline ? null : 2,
+                    overflow: inline ? null : TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: inline ? 12.5 : 11,
+                      height: inline ? 1.45 : 1.35,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
+        ),
+      ),
     );
   }
 
-  Future<void> _selectSlotOffer(StoreOffer offer) async {
+  void _showOfferList(
+    List<StoreOffer> Function() currentOffers, {
+    String? itemName,
+  }) {
+    final scope = _currentMerchantOfferScope;
+    void openFromCatalog(
+      StoreOffer offer,
+      BuildContext sheetContext,
+      ValueChanged<StoreOffer> open,
+    ) {
+      if (scope != _currentMerchantOfferScope || !offer.live(DateTime.now()))
+        return;
+      _popOfferSheet(sheetContext);
+      open(offer);
+    }
+
+    _openOfferSheet(
+      (sheetContext) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+        ),
+        child: SafeArea(
+          top: false,
+          minimum: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+          child: Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(sheetContext).height * .96,
+              ),
+              child: RestaurantOfferCatalog(
+                itemName: itemName,
+                offers: currentOffers(),
+                onClose: () => _popOfferSheet(sheetContext),
+                onDetails:
+                    (offer) => openFromCatalog(
+                      offer,
+                      sheetContext,
+                      _showSlotOfferDetails,
+                    ),
+                onBrowse:
+                    (offer) =>
+                        openFromCatalog(offer, sheetContext, _browseSlotOffer),
+                canBrowse: (offer) => offer.kind != 'delivery',
+              ),
+            ),
+          ),
+        ),
+      ),
+      catalog: true,
+    );
+  }
+
+  ModalBottomSheetRoute<void>? _offerSheetRoute;
+
+  void _openOfferSheet(WidgetBuilder builder, {bool catalog = false}) {
+    _closeOfferSheet();
+    final route = ModalBottomSheetRoute<void>(
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: !catalog,
+      backgroundColor: catalog ? Colors.transparent : Colors.white,
+      constraints: BoxConstraints(maxWidth: catalog ? 940 : 640),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: builder,
+    );
+    _offerSheetRoute = route;
+    Navigator.of(context).push(route).whenComplete(() {
+      if (identical(_offerSheetRoute, route)) _offerSheetRoute = null;
+    });
+  }
+
+  void _closeOfferSheet() {
+    final route = _offerSheetRoute;
+    _offerSheetRoute = null;
+    if (route?.isActive == true) route!.navigator?.removeRoute(route);
+  }
+
+  void _popOfferSheet(BuildContext sheetContext) {
+    _offerSheetRoute = null;
+    Navigator.of(sheetContext).pop();
+  }
+
+  void _showSlotOfferDetails(StoreOffer offer) {
     if (!offer.live(DateTime.now())) return;
+    final scope = _currentMerchantOfferScope;
+    final revision =
+        _storeOffers
+            .where((candidate) => candidate.discountId == offer.id)
+            .firstOrNull
+            ?.pricingRevision;
+    final products = _offerProducts(offer);
+    _openOfferSheet((sheetContext) {
+      final restriction = offerRestriction(sheetContext, offer);
+      final headline = offerHeadline(sheetContext, offer);
+      final nextSchedule = offerNextScheduleLabel(sheetContext, offer);
+      return SafeArea(
+        top: false,
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    offerText(sheetContext, 'تفاصيل العرض', 'Offer details'),
+                    style: const TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0B3054),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: offerText(sheetContext, 'إغلاق', 'Close'),
+                  onPressed: () => _popOfferSheet(sheetContext),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+            if (offer.imageUrl.isNotEmpty)
+              RestaurantOfferPhoto(
+                offer: offer,
+                width: double.infinity,
+                height: 158,
+              ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF2BF),
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  child: Text(
+                    headline,
+                    style: const TextStyle(
+                      color: Color(0xFF0B3054),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (offer.title.isNotEmpty &&
+                offer.title.trim() != headline.trim()) ...[
+              const SizedBox(height: 8),
+              Text(
+                offer.title,
+                style: const TextStyle(
+                  color: Color(0xFF0B3054),
+                  fontSize: 23,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+            if (offer.description.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(offer.description),
+            ],
+            RestaurantOfferTerms(offer: offer),
+            if (products.isNotEmpty) ...[
+              const SizedBox(height: 15),
+              Text(
+                offerText(sheetContext, 'الأصناف المشمولة', 'Included items'),
+                style: const TextStyle(
+                  color: Color(0xFF0B3054),
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              for (final product in products.take(6))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: ClipRRect(
+                    borderRadius: BorderRadius.circular(7),
+                    child: SizedBox.square(
+                      dimension: 45,
+                      child:
+                          product.imageUrl.isEmpty
+                              ? const Icon(Icons.restaurant_outlined)
+                              : Image.network(
+                                product.imageUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder:
+                                    (_, __, ___) =>
+                                        const Icon(Icons.restaurant_outlined),
+                              ),
+                    ),
+                  ),
+                  title: Text(product.name),
+                  subtitle: MenuItemPrice(
+                    branch: product.businessId,
+                    product: product.id,
+                    original: product.price,
+                  ),
+                  trailing: IconButton(
+                    tooltip: offerText(
+                      sheetContext,
+                      'إضافة ${product.name}',
+                      'Add ${product.name}',
+                    ),
+                    onPressed:
+                        _canRestaurantAcceptOrders() &&
+                                _getDishAvailability(product).isAvailable
+                            ? () {
+                              if (!_canUseSlotOffer(offer, scope, revision))
+                                return;
+                              _popOfferSheet(sheetContext);
+                              _addToCart(product);
+                            }
+                            : null,
+                    icon: const Icon(Icons.add),
+                  ),
+                ),
+              FilledButton.icon(
+                icon: const Icon(Icons.restaurant_menu),
+                onPressed: () {
+                  if (!_canUseSlotOffer(offer, scope, revision)) return;
+                  _popOfferSheet(sheetContext);
+                  _browseSlotOffer(offer);
+                },
+                label: Text(
+                  offerText(sheetContext, 'شاهد الأصناف', 'See items'),
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFFFCB27),
+                  foregroundColor: const Color(0xFF0B3054),
+                ),
+              ),
+            ],
+            if (restriction != null) ...[
+              const SizedBox(height: 10),
+              RestaurantOfferNotice(
+                text:
+                    nextSchedule == null
+                        ? restriction
+                        : '$restriction\n$nextSchedule',
+              ),
+            ],
+            TextButton(
+              onPressed:
+                  restriction != null
+                      ? null
+                      : () {
+                        _popOfferSheet(sheetContext);
+                        _selectSlotOffer(offer, scope, revision);
+                      },
+              child: Text(
+                offer.source == 'benefit'
+                    ? offerText(
+                      sheetContext,
+                      'استعرض الميزة واستخدمها',
+                      'View and use benefit',
+                    )
+                    : offerText(
+                      sheetContext,
+                      'اختيار هذا العرض',
+                      'Select this offer',
+                    ),
+              ),
+            ),
+          ],
+        ),
+      );
+    });
+  }
+
+  bool _canUseSlotOffer(StoreOffer offer, String scope, String? revision) {
+    if (!mounted ||
+        scope != _currentMerchantOfferScope ||
+        !offer.live(DateTime.now()))
+      return false;
+    if (revision != null && offer.source == 'merchant') {
+      return _storeOffers.any(
+        (candidate) =>
+            candidate.discountId == offer.id &&
+            candidate.pricingRevision == revision,
+      );
+    }
+    return _presentationOffers.any(
+      (candidate) =>
+          candidate.key == offer.key &&
+          candidate.type == offer.type &&
+          candidate.value == offer.value &&
+          candidate.startAt == offer.startAt &&
+          candidate.endAt == offer.endAt,
+    );
+  }
+
+  Future<void> _selectSlotOffer(
+    StoreOffer offer,
+    String scope,
+    String? revision,
+  ) async {
+    if (!_canUseSlotOffer(offer, scope, revision)) return;
     if (offer.source == 'benefit') {
       await showPlatformBenefitsSheet(context, branchId: widget.store.id);
       return;
@@ -2055,7 +2760,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
               ],
             ),
       );
-      if (replace != true || !mounted) return;
+      if (replace != true || !_canUseSlotOffer(offer, scope, revision)) return;
     }
     if (offer.source == 'platform' && offer.code?.isNotEmpty == true)
       PendingOffer.selectCode(offer.code!, offer.endAt);
@@ -2082,73 +2787,79 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
       );
   }
 
+  List<ProductModel> _offerProducts(StoreOffer offer) {
+    if (offer.kind == 'delivery') return const [];
+    final seen = <String>{};
+    return _categoryProducts.values
+        .expand((p) => p)
+        .where(
+          (p) =>
+              (offer.applicability == 'allItems' ||
+                  offer.applicability == 'minimumOrder' ||
+                  offer.includes(p.id, p.categoryId)) &&
+              seen.add(p.id),
+        )
+        .toList(growable: false);
+  }
+
   void _browseSlotOffer(StoreOffer offer) {
-    final all =
-        _categoryProducts.values
-            .expand((p) => p)
-            .where((p) => offer.includes(p.id, p.categoryId))
-            .toList();
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: Colors.white,
-      builder:
-          (sheetContext) => SafeArea(
-            child: SizedBox(
-              height: MediaQuery.sizeOf(context).height * .72,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-                children: [
-                  Text(
-                    offer.headline,
-                    style: const TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.secondary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    offer.brief,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF647184),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  if (all.isEmpty)
-                    const Text(
-                      'لا توجد أصناف مشمولة متاحة في القائمة الحالية.',
-                    ),
-                  for (final product in all)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: RestaurantMenuTile(
-                        product: product,
-                        available:
-                            _canRestaurantAcceptOrders() &&
-                            _getDishAvailability(product).isAvailable,
-                        unavailableReason:
-                            _getDishAvailability(product).reasonText,
-                        onDetails: () {
-                          Navigator.pop(sheetContext);
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted) _openMenuProduct(product);
-                          });
-                        },
-                        onAdd: () {
-                          Navigator.pop(sheetContext);
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted) _addToCart(product);
-                          });
-                        },
-                      ),
-                    ),
-                ],
+    final all = _offerProducts(offer);
+    _openOfferSheet(
+      (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheetContext).height * .72,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+            children: [
+              Text(
+                offerHeadline(sheetContext, offer),
+                style: const TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.secondary,
+                ),
               ),
-            ),
+              const SizedBox(height: 6),
+              Text(
+                offerConditions(sheetContext, offer),
+                style: const TextStyle(fontSize: 12, color: Color(0xFF647184)),
+              ),
+              const SizedBox(height: 20),
+              if (all.isEmpty)
+                Text(
+                  offerText(
+                    sheetContext,
+                    'لا توجد أصناف مشمولة متاحة في القائمة الحالية.',
+                    'No included items are available.',
+                  ),
+                ),
+              for (final product in all)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: RestaurantMenuTile(
+                    product: product,
+                    available:
+                        _canRestaurantAcceptOrders() &&
+                        _getDishAvailability(product).isAvailable,
+                    unavailableReason: _getDishAvailability(product).reasonText,
+                    onDetails: () {
+                      _popOfferSheet(sheetContext);
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) _openMenuProduct(product);
+                      });
+                    },
+                    onAdd: () {
+                      _popOfferSheet(sheetContext);
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) _addToCart(product);
+                      });
+                    },
+                  ),
+                ),
+            ],
           ),
+        ),
+      ),
     );
   }
 

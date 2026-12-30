@@ -15,7 +15,8 @@ class InterfaceLayoutService {
   final _pending = <String, Future<InterfaceLayout>>{};
   String get scope =>
       scopeReader?.call() ??
-      '${SessionService.instance.isLoggedIn ? SessionService.instance.currentUserId : "guest"}:${BrowsingLocationService.instance.selection?.regionId ?? DeliveryAddressManager.instance.activeAddress?.regionId ?? ""}';
+      '${SessionService.instance.isLoggedIn ? SessionService.instance.currentUserId : "guest"}:${BrowsingLocationService.instance.selection?.regionId ?? DeliveryAddressManager.instance.activeAddress?.regionId ?? ""}:'
+          '${DeliveryAddressManager.instance.activeAddress?.addressId ?? ""}';
   Future<InterfaceLayout> load(
     String surface,
     String branch, {

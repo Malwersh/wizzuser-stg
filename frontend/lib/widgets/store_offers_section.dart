@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import '../models/store_offer_slot.dart';
 import '../constants/app_colors.dart';
 import 'offer_value_mark.dart';
+import 'restaurant_offer_catalog.dart';
 
 class StoreOffersSection extends StatelessWidget {
   final String title, description;
   final StoreOfferSlot config;
+  final bool compact;
   final List<StoreOffer> offers;
+  final VoidCallback? onShowAll;
   final void Function(StoreOffer) onDetails, onBrowse;
   const StoreOffersSection({
     super.key,
@@ -16,11 +19,25 @@ class StoreOffersSection extends StatelessWidget {
     required this.offers,
     required this.onDetails,
     required this.onBrowse,
+    this.onShowAll,
+    this.compact = false,
   });
   @override
   Widget build(BuildContext context) {
-    final rows = config.select(offers, DateTime.now());
+    final now = DateTime.now();
+    final rows = config.select(offers, now);
     if (rows.isEmpty) return const SizedBox.shrink();
+    final showAll =
+        onShowAll != null &&
+        config.select(offers, now, preview: false).length > rows.length;
+    if (compact) {
+      return RestaurantOfferFolio(
+        title: title,
+        offers: config.select(offers, now, preview: false),
+        onShowAll: onShowAll,
+        onDetails: onDetails,
+      );
+    }
     Widget card(StoreOffer o, {bool prominent = false}) {
       final fallback = _OfferCard(
         offer: o,
@@ -94,6 +111,11 @@ class StoreOffersSection extends StatelessWidget {
                 description,
                 style: const TextStyle(color: Color(0xFF647184), fontSize: 12),
               ),
+            ),
+          if (showAll)
+            TextButton(
+              onPressed: onShowAll,
+              child: const Text('عرض جميع العروض'),
             ),
           const SizedBox(height: 12),
           if (config.presentation != 'image' &&
@@ -184,6 +206,11 @@ class _OfferCard extends StatelessWidget {
             height: 1.4,
           ),
         ),
+        if (offer.discovery != null && offer.title.isNotEmpty)
+          Text(
+            offer.title,
+            style: const TextStyle(fontWeight: FontWeight.w700, color: navy),
+          ),
         if (offer.brief.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text(
@@ -238,6 +265,11 @@ class _OfferCard extends StatelessWidget {
               color: navy,
             ),
           ),
+          if (offer.discovery != null && offer.title.isNotEmpty)
+            Text(
+              offer.title,
+              style: const TextStyle(fontWeight: FontWeight.w700, color: navy),
+            ),
           if (offer.brief.isNotEmpty) ...[
             const SizedBox(height: 10),
             Text(
