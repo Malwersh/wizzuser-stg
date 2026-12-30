@@ -229,48 +229,65 @@ class RestaurantSummaryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: const Color(0xFFE6E9EE)),
       ),
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: layout.tablet ? 17 : 13),
-        child: IntrinsicHeight(
-          child: Row(
-            children: [
-              Expanded(
-                child: _metric(
-                  layout,
-                  'رسوم التوصيل',
-                  StorefrontField.fee,
-                  Icons.delivery_dining_rounded,
-                ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final scale = MediaQuery.textScalerOf(context);
+          final stackMetrics =
+              constraints.maxWidth < scale.scale(layout.metricValue) * 15;
+          final metrics = [
+            _metric(
+              layout,
+              'رسوم التوصيل',
+              StorefrontField.fee,
+              Icons.delivery_dining_rounded,
+            ),
+            StorefrontMinimum(
+              branchId: store.id,
+              metricLayout: true,
+              metricSize: layout.metricValue,
+              metricLabelSize: layout.secondary,
+            ),
+            _metric(
+              layout,
+              'وقت التحضير',
+              StorefrontField.preparation,
+              Icons.restaurant_outlined,
+            ),
+          ];
+          if (stackMetrics) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var index = 0; index < metrics.length; index++) ...[
+                  if (index > 0)
+                    const Divider(height: 1, color: Color(0xFFE6E9EE)),
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: metrics[index],
+                  ),
+                ],
+              ],
+            );
+          }
+          return Padding(
+            padding: EdgeInsets.symmetric(vertical: layout.tablet ? 17 : 13),
+            child: IntrinsicHeight(
+              child: Row(
+                children: [
+                  for (var index = 0; index < metrics.length; index++) ...[
+                    if (index > 0)
+                      const VerticalDivider(
+                        width: 1,
+                        thickness: 1,
+                        color: Color(0xFFE6E9EE),
+                      ),
+                    Expanded(child: metrics[index]),
+                  ],
+                ],
               ),
-              const VerticalDivider(
-                width: 1,
-                thickness: 1,
-                color: Color(0xFFE6E9EE),
-              ),
-              Expanded(
-                child: StorefrontMinimum(
-                  branchId: store.id,
-                  metricLayout: true,
-                  metricSize: layout.metricValue,
-                  metricLabelSize: layout.secondary,
-                ),
-              ),
-              const VerticalDivider(
-                width: 1,
-                thickness: 1,
-                color: Color(0xFFE6E9EE),
-              ),
-              Expanded(
-                child: _metric(
-                  layout,
-                  'وقت التحضير',
-                  StorefrontField.preparation,
-                  Icons.restaurant_outlined,
-                ),
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
