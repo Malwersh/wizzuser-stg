@@ -46,6 +46,7 @@ import '../providers/versioning_providers.dart';
 import '../widgets/animated_cart_bar.dart';
 import '../widgets/clear_cart_sheet.dart';
 import '../widgets/restaurant_menu_components.dart';
+import '../widgets/restaurant_layout.dart';
 import '../services/delivery_address_manager.dart';
 import 'dish_detail_screen.dart';
 
@@ -567,7 +568,8 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     if (!_scrollCtrl.hasClients) return;
 
     // الهيدر منهار عندما يتجاوز التمرير (الارتفاع الموسع - ارتفاع الشريط)
-    final collapseThreshold = _kExpandedHeight - kToolbarHeight;
+    final layout = RestaurantLayout(context.size?.width ?? 390);
+    final collapseThreshold = layout.cover - layout.toolbar;
     final isCollapsed = _scrollCtrl.offset >= collapseThreshold;
 
     if (isCollapsed != _collapsed) {
@@ -785,7 +787,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
         if (section.source == 'menu' || section.source == 'search') {
           output.add(
             SliverToBoxAdapter(
-              child: RestaurantMenuFrame(
+              child: RestaurantContentFrame(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 20, bottom: 4),
                   child: Semantics(
@@ -1075,24 +1077,25 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                       top: Radius.circular(26),
                     ),
                   ),
-                  child: RestaurantHeroDetails(
-                    store: widget.store,
-                    ratingOverride: _freshRating,
-                    reviewsOverride: _freshReviewCount,
-                    addressOverride: _storeInfoAddress,
-                    displayStatus: RestaurantDisplayStatus.resolve(
-                      widget.store,
-                      _availabilityStatus,
+                  child: RestaurantContentFrame(
+                    child: RestaurantHeroDetails(
+                      store: widget.store,
+                      ratingOverride: _freshRating,
+                      reviewsOverride: _freshReviewCount,
+                      addressOverride: _storeInfoAddress,
+                      displayStatus: RestaurantDisplayStatus.resolve(
+                        widget.store,
+                        _availabilityStatus,
+                      ),
+                      onDetails: _showStoreInfoBottomSheet,
                     ),
-                    onDetails: _showStoreInfoBottomSheet,
                   ),
                 ),
               ),
 
               // 2) بانر "مغلق/مشغول" - يبقى الطلب معطلاً لكن الصفحة تظل مفتوحة
               SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 3, 16, 0),
+                child: RestaurantContentFrame(
                   child: RestaurantSummaryCard(
                     store: widget.store,
                     onDetails: _showStoreInfoBottomSheet,
@@ -1355,9 +1358,12 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
 
   /// 1) SliverAppBar المنهار: صورة الغلاف + اسم المطعم + أزرار الرجوع/المشاركة/المفضلة
   Widget _buildSliverAppBar() {
+    final layout = RestaurantLayout.of(context);
     return SliverAppBar(
       pinned: true,
-      expandedHeight: _kExpandedHeight,
+      toolbarHeight: layout.toolbar,
+      leadingWidth: layout.touch + 12,
+      expandedHeight: layout.cover,
       backgroundColor: Colors.white,
       elevation: _collapsed ? 2 : 0,
       shadowColor: Colors.black.withValues(alpha: 0.1),
@@ -1436,9 +1442,9 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                   widget.store.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: Colors.black87,
-                    fontSize: 17,
+                    fontSize: layout.body + 2,
                     fontWeight: FontWeight.bold,
                   ),
                 )
@@ -1520,7 +1526,14 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
   }
 
   Widget _buildStickyHeader(int offerCount, bool offerFilter) {
-    final headerHeight = _tabController != null ? 66.0 : 0.0;
+    final layout = RestaurantLayout.of(context);
+    final scaled = MediaQuery.textScalerOf(context).scale(layout.body);
+    final headerHeight =
+        _tabController != null
+            ? (scaled * 2.2 + 26)
+                .clamp(layout.tablet ? 68.0 : 64.0, 118.0)
+                .toDouble()
+            : 0.0;
 
     return SliverPersistentHeader(
       pinned: true,
@@ -1528,7 +1541,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
         height: headerHeight,
         child: Container(
           color: Colors.white,
-          child: RestaurantMenuFrame(
+          child: RestaurantContentFrame(
             child: Column(
               children: [
                 // تبويبات الفئات
@@ -1580,13 +1593,13 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                                 insets: EdgeInsets.symmetric(horizontal: 12),
                               ),
                               indicatorPadding: EdgeInsets.zero,
-                              labelStyle: const TextStyle(
+                              labelStyle: TextStyle(
                                 fontWeight: FontWeight.bold,
-                                fontSize: 15,
+                                fontSize: layout.body,
                               ),
-                              unselectedLabelStyle: const TextStyle(
+                              unselectedLabelStyle: TextStyle(
                                 fontWeight: FontWeight.normal,
-                                fontSize: 14,
+                                fontSize: layout.body - 1,
                               ),
                               tabAlignment: TabAlignment.start,
                               labelPadding: const EdgeInsets.symmetric(
@@ -1715,9 +1728,10 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     Color? iconColor,
     required VoidCallback onPressed,
   }) {
+    final layout = RestaurantLayout.of(context);
     return Container(
-      width: 44,
-      height: 44,
+      width: layout.touch,
+      height: layout.touch,
       decoration: BoxDecoration(
         color: Colors.white,
         shape: BoxShape.circle,
@@ -1730,7 +1744,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
         ],
       ),
       child: IconButton(
-        icon: Icon(icon, color: iconColor ?? discoveryInk, size: 20),
+        icon: Icon(icon, color: iconColor ?? discoveryInk, size: layout.icon),
         onPressed: onPressed,
         padding: EdgeInsets.zero,
       ),
@@ -1933,11 +1947,11 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     final appState = context.watch<AppStateProvider>();
     final ordersOpen = _canRestaurantAcceptOrders();
     final arabic = Localizations.localeOf(context).languageCode == 'ar';
-    return RestaurantMenuFrame(
+    return RestaurantContentFrame(
       key: _keys[title],
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final contentWidth = constraints.maxWidth;
+          final layout = RestaurantLayout.of(context);
           return Padding(
             padding: EdgeInsets.only(top: showDivider ? 9 : 0),
             child: Column(
@@ -1955,12 +1969,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                         child: Text(
                           title.trim(),
                           style: TextStyle(
-                            fontSize:
-                                contentWidth >= 900
-                                    ? 24
-                                    : contentWidth >= 460
-                                    ? 23
-                                    : 21,
+                            fontSize: layout.sectionTitle,
                             height: 1.45,
                             fontWeight: FontWeight.w700,
                             color: const Color(0xFF132C45),
