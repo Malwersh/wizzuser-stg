@@ -312,7 +312,7 @@ class RestaurantProductPhoto extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(square ? 12 : 16),
+          borderRadius: BorderRadius.circular(square ? 14 : 16),
           child: ColoredBox(
             color: const Color(0xFFF1F3F6),
             child:
@@ -336,7 +336,7 @@ class RestaurantProductPhoto extends StatelessWidget {
         ),
         if (!available)
           ClipRRect(
-            borderRadius: BorderRadius.circular(square ? 12 : 16),
+            borderRadius: BorderRadius.circular(square ? 14 : 16),
             child: const ColoredBox(color: Color(0x88FFFFFF)),
           ),
         if (offerBadge != null)
@@ -388,8 +388,8 @@ class RestaurantProductPhoto extends StatelessWidget {
           )
         else if (!square || available)
           PositionedDirectional(
-            end: square ? 5 : 8,
-            bottom: square ? 5 : 8,
+            end: square ? 7 : 8,
+            bottom: square ? 7 : 8,
             child: Material(
               color: Colors.white,
               elevation: 2,
@@ -565,26 +565,15 @@ class RestaurantMenuTile extends StatelessWidget {
       final relaxed = contentWidth >= 460;
       final menuNameSize =
           compact
-              ? 16.0
-              : relaxed
               ? 19.0
-              : 18.0;
-      final menuDescriptionSize =
-          compact
-              ? 13.0
               : relaxed
-              ? 15.0
-              : 14.0;
+              ? 22.0
+              : 21.0;
+      final menuDescriptionSize = compact ? 13.0 : 15.0;
+      final menuPriceSize = compact ? 16.0 : 18.0;
       final imageWidth =
           detailsFirst
-              ? switch (contentWidth) {
-                <= 300 => 100.0,
-                < 460 => (contentWidth * .35).clamp(100.0, 122.0),
-                < 650 => 130.0,
-                < 900 => 122.0,
-                < 1250 => 142.0,
-                _ => 130.0,
-              }
+              ? (width * .40).clamp(0.0, relaxed ? 152.0 : 134.0)
               : width >= 330
               ? 165.0
               : width * .47;
@@ -617,24 +606,12 @@ class RestaurantMenuTile extends StatelessWidget {
                 onAdd: onAdd,
               ),
             ),
-            SizedBox(
-              width:
-                  detailsFirst
-                      ? (compact
-                          ? 11
-                          : contentWidth >= 1250
-                          ? 16
-                          : contentWidth >= 900
-                          ? 18
-                          : relaxed && contentWidth < 650
-                          ? 16
-                          : 14)
-                      : 14,
-            ),
+            SizedBox(width: detailsFirst && relaxed ? 18 : 14),
             Expanded(
               child: Padding(
                 padding: EdgeInsets.only(top: detailsFirst ? 0 : 4),
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
@@ -643,8 +620,9 @@ class RestaurantMenuTile extends StatelessWidget {
                       overflow: detailsFirst ? null : TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: detailsFirst ? menuNameSize : 15,
-                        fontWeight: FontWeight.w700,
-                        height: 1.4,
+                        fontWeight:
+                            detailsFirst ? FontWeight.w800 : FontWeight.w700,
+                        height: detailsFirst ? 1.28 : 1.4,
                         color:
                             detailsFirst
                                 ? const Color(0xFF132C45)
@@ -653,7 +631,7 @@ class RestaurantMenuTile extends StatelessWidget {
                     ),
                     if (product.description.isNotEmpty)
                       Padding(
-                        padding: EdgeInsets.only(top: detailsFirst ? 3 : 6),
+                        padding: EdgeInsets.only(top: detailsFirst ? 5 : 6),
                         child: Text(
                           product.description,
                           maxLines: detailsFirst ? 2 : 3,
@@ -668,13 +646,13 @@ class RestaurantMenuTile extends StatelessWidget {
                           ),
                         ),
                       ),
-                    SizedBox(height: detailsFirst ? 5 : 8),
+                    SizedBox(height: detailsFirst ? 7 : 8),
                     MenuItemPrice(
                       branch: product.businessId,
                       product: product.id,
                       original: product.price,
                       showOfferCondition: showOfferCondition,
-                      menuFontSize: detailsFirst ? menuNameSize : null,
+                      menuFontSize: detailsFirst ? menuPriceSize : null,
                     ),
                     if (detailsFirst && offerBadge != null)
                       Padding(

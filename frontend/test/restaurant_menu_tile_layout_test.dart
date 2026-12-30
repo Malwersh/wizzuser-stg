@@ -71,6 +71,10 @@ void main() {
         expect(name.right, lessThan(photo.left));
       }
       expect(photo.width, photo.height);
+      expect(photo.width, greaterThanOrEqualTo(width == 320 ? 110 : 130));
+      final nameStyle = tester.widget<Text>(find.text(product.name)).style!;
+      expect(nameStyle.fontWeight, FontWeight.w800);
+      expect(nameStyle.fontSize, greaterThanOrEqualTo(19));
       expect(photo.contains(tester.getCenter(find.text('عرض'))), isFalse);
       expect(tester.getCenter(find.text('عرض')).dy, greaterThan(name.bottom));
       expect(
