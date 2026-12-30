@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../models/business_model.dart';
 import '../models/category_model.dart';
 import '../models/product_model.dart';
+import '../models/recommendation_cart_reference.dart';
 import 'package:foodapp_user/services/session_service.dart';
 import '../config/api_config.dart';
 
@@ -160,6 +161,110 @@ class BusinessService {
     } catch (e) {
       debugPrint('خطأ في جلب تفاصيل المنتج: $e');
       return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> getStoreRecommendations(
+    String branchId, {
+    String? eventSession,
+  }) async {
+    final url = Uri.parse(
+      '$_baseUrl/business/$branchId/products',
+    ).replace(queryParameters: const {'view': 'store-recommendations-v1'});
+    try {
+      final response = await http
+          .get(
+            url,
+            headers:
+                eventSession == null
+                    ? await _getHeaders()
+                    : {'X-Wizz-Recommendation-Session': eventSession},
+          )
+          .timeout(const Duration(seconds: 3));
+      if (response.statusCode != 200) return null;
+      final data = json.decode(response.body);
+      final recommendations = data is Map ? data['recommendations'] : null;
+      return recommendations is Map<String, dynamic> &&
+              recommendations['branchId'] == branchId &&
+              recommendations['surface'] == 'store'
+          ? recommendations
+          : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> sendStoreRecommendationEvents({
+    required String branchId,
+    required String session,
+    required String receipt,
+    required List<Map<String, Object>> events,
+  }) async {
+    if (ApiConfig.isProduction) return true;
+    try {
+      final result = await http
+          .post(
+            Uri.parse(
+              '$_baseUrl/business/${Uri.encodeComponent(branchId)}/products',
+            ),
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Wizz-Recommendation-Session': session,
+            },
+            body: jsonEncode({'receipt': receipt, 'events': events}),
+          )
+          .timeout(const Duration(seconds: 2));
+      // An expired or rejected receipt is final. Retry transient service errors once.
+      return result.statusCode < 500;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> reportRecommendationPurchase({
+    required String orderId,
+    required int lineIndex,
+    required RecommendationCartReference reference,
+  }) async {
+    final token = SessionService.instance.accessToken;
+    if (ApiConfig.isProduction ||
+        token == null ||
+        token.isEmpty ||
+        !reference.belongsToCurrentSession ||
+        !reference.isValidAt(DateTime.now()))
+      return;
+
+    final uri = Uri.parse(
+      '$_baseUrl/business/${Uri.encodeComponent(reference.branchId)}/products',
+    ).replace(queryParameters: {'view': 'recommendation-purchase-v1'});
+    final body = jsonEncode({
+      'orderId': orderId,
+      'lineIndex': lineIndex,
+      'receipt': reference.receipt,
+      'sectionId': reference.sectionId,
+      'productId': reference.productId,
+      'rank': reference.rank,
+    });
+    for (var attempt = 0; attempt < 2; attempt++) {
+      if (!reference.belongsToCurrentSession) return;
+      try {
+        final result = await http
+            .post(
+              uri,
+              headers: {
+                'Authorization': 'Bearer $token',
+                'Content-Type': 'application/json',
+                'X-Wizz-Recommendation-Session': reference.session,
+              },
+              body: body,
+            )
+            .timeout(const Duration(seconds: 3));
+        if (result.statusCode < 500 && result.statusCode != 409) return;
+      } catch (_) {
+        // Reporting cannot affect checkout.
+      }
+      if (attempt == 0)
+        await Future<void>.delayed(const Duration(milliseconds: 500));
     }
   }
 

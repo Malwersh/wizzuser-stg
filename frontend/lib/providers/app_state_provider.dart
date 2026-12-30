@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../models/recommendation_cart_reference.dart';
 import '../services/point_invoice_321.dart';
 import '../services/browsing_location_service.dart';
 import 'package:flutter/foundation.dart';
@@ -280,7 +281,10 @@ class AppStateProvider extends ChangeNotifier {
   bool get hasValidSession => _isLoggedIn || _isGuest;
 
   // Cart methods for backward compatibility
-  Future<bool> addToCart(Map<String, dynamic> item) async {
+  Future<bool> addToCart(
+    Map<String, dynamic> item, {
+    RecommendationCartReference? recommendation,
+  }) async {
     try {
       // إنشاء Dish من البيانات المرسلة
       final dish = Dish(
@@ -330,7 +334,7 @@ class AppStateProvider extends ChangeNotifier {
       }
 
       // إضافة العنصر للسلة
-      _cart.addItem(cartItem);
+      _cart.addItem(cartItem, recommendation: recommendation);
       // حفظ اسم المطعم صاحب السلة لعرضه في نافذة تعارض المطاعم
       if (item['store_name'] is String) {
         _cart.setStoreName(item['store_name'] as String);
@@ -367,8 +371,8 @@ class AppStateProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> clearCart() async {
-    _cart.clear();
+  Future<void> clearCart({bool trackRemovals = false}) async {
+    _cart.clear(trackRemovals: trackRemovals);
     notifyListeners();
   }
 

@@ -1,3 +1,4 @@
+import '../models/recommendation_cart_reference.dart';
 import '../models/interface_layout.dart';
 import '../services/interface_layout_service.dart';
 import '../services/discovery_history.dart';
@@ -33,6 +34,8 @@ Future<bool?> showDishDetailBottomSheet(
   String? storeAddress,
   bool isInitiallyFav = false,
   ProductModel? productData,
+  VoidCallback? onAdded,
+  RecommendationCartReference? recommendation,
 }) {
   final mediaQuery = MediaQuery.of(context);
   final availableHeight = mediaQuery.size.height - mediaQuery.padding.top;
@@ -61,6 +64,8 @@ Future<bool?> showDishDetailBottomSheet(
               storeAddress: storeAddress,
               isInitiallyFav: isInitiallyFav,
               productData: productData,
+              onAdded: onAdded,
+              recommendation: recommendation,
               isBottomSheet: true,
             ),
           ),
@@ -76,6 +81,8 @@ class DishDetailScreen extends StatefulWidget {
   final bool isInitiallyFav;
   final ProductModel? productData; // إضافة بيانات المنتج الجاهزة
   final bool isBottomSheet;
+  final VoidCallback? onAdded;
+  final RecommendationCartReference? recommendation;
 
   const DishDetailScreen({
     super.key,
@@ -86,6 +93,8 @@ class DishDetailScreen extends StatefulWidget {
     this.isInitiallyFav = false,
     this.productData, // معطى اختياري
     this.isBottomSheet = false,
+    this.onAdded,
+    this.recommendation,
   });
 
   @override
@@ -359,8 +368,12 @@ class _DishDetailScreenState extends State<DishDetailScreen>
     developer.log('🗑️ تفريغ السلة وإضافة المنتج الجديد');
 
     // تفريغ السلة ثم إضافة العنصر الجديد
-    appState.clearCart();
-    await appState.addToCart(_buildCartItemMap());
+    await appState.clearCart(trackRemovals: true);
+    final added = await appState.addToCart(
+      _buildCartItemMap(),
+      recommendation: widget.recommendation,
+    );
+    if (added) widget.onAdded?.call();
     if (appState.errorMessage == null &&
         _selectedOptions.values.every((v) => v.isEmpty))
       MenuOfferPricing.instance.select(
@@ -557,7 +570,11 @@ class _DishDetailScreenState extends State<DishDetailScreen>
         listen: false,
       );
       final navigator = Navigator.of(context);
-      await appState.addToCart(cartItem);
+      final added = await appState.addToCart(
+        cartItem,
+        recommendation: widget.recommendation,
+      );
+      if (added) widget.onAdded?.call();
       if (appState.errorMessage == null &&
           _selectedOptions.values.every((v) => v.isEmpty))
         MenuOfferPricing.instance.select(

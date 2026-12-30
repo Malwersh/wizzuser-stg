@@ -1,3 +1,5 @@
+import '../models/recommendation_cart_reference.dart';
+import '../config/api_config.dart';
 import '../widgets/basket_invoice.dart';
 import '../widgets/rotating_search_hint.dart';
 import '../models/menu_classification_focus.dart';
@@ -12,9 +14,11 @@ import '../services/pending_offer.dart';
 import '../models/interface_layout.dart';
 import '../services/interface_layout_service.dart';
 import '../services/discovery_history.dart';
+import '../services/recommendation_event_batch.dart';
 import '../services/session_service.dart';
 import '../services/browsing_location_service.dart';
 import '../widgets/interface_product_section.dart';
+import '../widgets/store_recommendations.dart';
 import '../services/menu_offer_pricing.dart';
 import '../widgets/discovery/customer_components.dart';
 import '../utils/readable_colors.dart';
@@ -118,6 +122,49 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
   Map<String, List<ProductModel>> _categoryProducts = {};
   bool _isLoading = true;
   bool _menuRequestInProgress = false;
+  Map<String, dynamic>? _recommendations;
+  int _recommendationRequest = 0;
+  RecommendationEventBatch? _recommendationEventBatch;
+  String? _recommendationSession;
+
+  Future<void> _loadRecommendations() async {
+    if (!const bool.fromEnvironment('STORE_RECOMMENDATIONS_V9')) return;
+    final branchId = widget.store.id;
+    final request = ++_recommendationRequest;
+    final eventSession =
+        const bool.fromEnvironment('STORE_RECOMMENDATION_EVENTS') &&
+                !ApiConfig.isProduction
+            ? RecommendationEventBatch.newSession()
+            : null;
+    final data = await BusinessService.getStoreRecommendations(
+      branchId,
+      eventSession: eventSession,
+    );
+    if (!mounted ||
+        request != _recommendationRequest ||
+        widget.store.id != branchId) {
+      return;
+    }
+    _recommendationEventBatch?.close();
+    final receipt = data?['eventReceipt'];
+    final requestId = data?['requestId'];
+    _recommendationEventBatch =
+        eventSession != null && receipt is String && requestId is String
+            ? RecommendationEventBatch(
+              requestId: requestId,
+              send:
+                  (events) => BusinessService.sendStoreRecommendationEvents(
+                    branchId: branchId,
+                    session: eventSession,
+                    receipt: receipt,
+                    events: events,
+                  ),
+            )
+            : null;
+    _recommendationSession = eventSession;
+    setState(() => _recommendations = data);
+  }
+
   String? _error;
   final Map<String, GlobalKey> _keys = {};
   bool _openedInitialCategory = false;
@@ -275,6 +322,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
 
   @override
   void dispose() {
+    _recommendationEventBatch?.close();
     developer.log('🗑️ StoreDetailScreen dispose');
     SessionService.instance.removeListener(_onOfferScopeChanged);
     BrowsingLocationService.instance.removeListener(_onOfferScopeChanged);
@@ -358,6 +406,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
         '🔍 جاري تحميل منتجات المطعم: ${widget.store.name} (ID: ${widget.store.id})',
       );
 
+      unawaited(_loadRecommendations());
       final categoryProducts =
           await BusinessService.getBusinessCategoriesAndProducts(
             widget.store.id,
@@ -835,6 +884,38 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
           output.add(_buildStickyHeader(discounted.length, offerFilter));
         }
         if (section.source == 'menu' || section.source == 'menuContent') {
+          final recommendations = _recommendations;
+          if (!offerFilter &&
+              widget.initialClassification == null &&
+              widget.initialCategoryName == null &&
+              recommendations?['branchId'] == widget.store.id) {
+            output.add(
+              SliverToBoxAdapter(
+                child: StoreRecommendations(
+                  data: recommendations!,
+                  onRecommendationEvent: _recommendationEventBatch?.record,
+                  recommendationSession: _recommendationSession,
+                  products: {
+                    for (final product in all)
+                      if (_getDishAvailability(product).isAvailable)
+                        product.id: product,
+                  },
+                  canAdd: _canRestaurantAcceptOrders(),
+                  onOpen: _openMenuProduct,
+                  onAdd: _addToCart,
+                  activeDealProductIds: {
+                    if (!_merchantOffersFailed)
+                      for (final discount in _storeOffers)
+                        if (discount.applicability == 'specificItems' &&
+                            discount.type != 'freeDelivery' &&
+                            StoreOffer.fromMerchantDiscount(discount).live(now))
+                          ...discount.applicableItemIds,
+                  },
+                  badge: offerBadge,
+                ),
+              ),
+            );
+          }
           output.add(
             SliverToBoxAdapter(
               child: Column(
@@ -2062,7 +2143,11 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     );
   }
 
-  Future<void> _openMenuProduct(ProductModel product) async {
+  Future<void> _openMenuProduct(
+    ProductModel product, {
+    VoidCallback? onAdded,
+    RecommendationCartReference? recommendation,
+  }) async {
     if (!_canRestaurantAcceptOrders() ||
         !_getDishAvailability(product).isAvailable) {
       return;
@@ -2083,6 +2168,8 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
       storeName: widget.store.name,
       storeAddress: widget.store.address,
       productData: product,
+      onAdded: onAdded,
+      recommendation: recommendation,
     );
   }
 
@@ -3884,10 +3971,18 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
   }
 
   /// إضافة منتج إلى السلة (مع نافذة تعارض المطاعم عند الحاجة)
-  Future<void> _addToCart(ProductModel product) async {
+  Future<void> _addToCart(
+    ProductModel product, {
+    VoidCallback? onAdded,
+    RecommendationCartReference? recommendation,
+  }) async {
     if (!product.isAvailable) return;
     if (product.effectiveOptionGroups.isNotEmpty) {
-      await _openMenuProduct(product);
+      await _openMenuProduct(
+        product,
+        onAdded: onAdded,
+        recommendation: recommendation,
+      );
       return;
     }
     try {
@@ -3922,6 +4017,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
 
       // 🔥 فحص تعارض المطاعم: السلة لكلها عناصر من مطعم واحد فقط
       final existingStoreId = appState.cart.currentStoreId;
+      final bool added;
       if (existingStoreId != null && existingStoreId != widget.store.id) {
         if (!mounted) return;
         final otherStoreName = appState.cartStoreName ?? 'مطعم آخر';
@@ -3933,15 +4029,21 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
           developer.log(
             '🗑️ مسح السلة وإضافة ${product.name} من ${widget.store.name}',
           );
-          await appState.clearCart();
-          await appState.addToCart(cartItem);
+          await appState.clearCart(trackRemovals: true);
+          added = await appState.addToCart(
+            cartItem,
+            recommendation: recommendation,
+          );
         } else {
           developer.log('⏸️ الاحتفاظ بالسلة الحالية - تم إلغاء الإضافة');
           return;
         }
       } else {
         // إضافة العنصر للسلة
-        await appState.addToCart(cartItem);
+        added = await appState.addToCart(
+          cartItem,
+          recommendation: recommendation,
+        );
       }
 
       if (appState.errorMessage == null)
@@ -3960,6 +4062,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
         return;
       }
 
+      if (added) onAdded?.call();
       developer.log('✅ تم إضافة ${product.name} إلى السلة');
 
       // The cart pulse confirms a successful addition without a snackbar.

@@ -3,8 +3,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:collection/collection.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'cart_item.dart';
+import 'recommendation_cart_reference.dart';
+import '../services/business_service.dart';
 import '../services/session_service.dart';
 
 enum GuestCheckoutCartResult { restored, conflict, accountChanged }
@@ -22,6 +25,52 @@ class GuestCheckoutCartSnapshot {
 
 class CartModel extends ChangeNotifier {
   final List<CartItem> _items = [];
+  CartModel({Future<void> Function(RecommendationCartReference)? reportRemoval})
+    : _sendRemoval = reportRemoval ?? _sendRecommendationRemoval;
+
+  // Stored with the account's basket, outside the checkout and guest transfer payloads.
+  final _lineRemovals = <String, List<RecommendationCartReference>>{};
+  final Future<void> Function(RecommendationCartReference) _sendRemoval;
+  (bool, String?)? _removalScope;
+
+  void _checkRemovalScope() {
+    final session = SessionService.instance;
+    final scope = (session.isGuest, session.currentUserId);
+    if (_removalScope == scope) return;
+    _lineRemovals.clear();
+    _removalScope = scope;
+  }
+
+  void _reportRemoval(String lineKey) {
+    _checkRemovalScope();
+    final references = _lineRemovals.remove(lineKey);
+    if (references == null) return;
+    final now = DateTime.now();
+    for (final reference in references) {
+      if (!reference.isValidAt(now)) continue;
+      unawaited(
+        Future<void>.sync(
+          () => _sendRemoval(reference),
+        ).catchError((Object _) {}),
+      );
+    }
+  }
+
+  static Future<void> _sendRecommendationRemoval(
+    RecommendationCartReference reference,
+  ) async {
+    final event = [reference.removalEvent(DateTime.now())];
+    for (var attempt = 0; attempt < 2; attempt++) {
+      if (await BusinessService.sendStoreRecommendationEvents(
+        branchId: reference.branchId,
+        session: reference.session,
+        receipt: reference.receipt,
+        events: event,
+      ))
+        return;
+    }
+  }
+
   bool _isLoaded = false;
   Future<void> _storageQueue = Future.value();
   int _revision = 0;
@@ -73,10 +122,13 @@ class CartModel extends ChangeNotifier {
       final cartData = prefs.getString(cartKey);
 
       // تنظيف السلة الحالية أولاً
+      _checkRemovalScope();
+      _lineRemovals.clear();
       _items.clear();
 
       if (cartData != null) {
         final List<dynamic> jsonList = json.decode(cartData);
+        var referencesNeedCleanup = false;
 
         for (final itemJson in jsonList) {
           try {
@@ -84,6 +136,27 @@ class CartModel extends ChangeNotifier {
               itemJson as Map<String, dynamic>,
             );
             _items.add(cartItem);
+            final saved = itemJson['_recommendationRefs'];
+            if (saved is List) {
+              final now = DateTime.now();
+              final references =
+                  saved
+                      .take(12)
+                      .map(
+                        (raw) => RecommendationCartReference.read(
+                          raw,
+                          branchId: cartItem.storeId,
+                          productId: cartItem.dish.id,
+                          now: now,
+                        ),
+                      )
+                      .whereType<RecommendationCartReference>()
+                      .toList();
+              referencesNeedCleanup |= references.length != saved.length;
+              if (references.isNotEmpty) {
+                _lineRemovals[cartItem.lineKey] = references;
+              }
+            }
           } catch (e) {
             debugPrint('خطأ في تحميل عنصر السلة: $e');
           }
@@ -98,6 +171,7 @@ class CartModel extends ChangeNotifier {
           }
         } catch (_) {}
 
+        if (referencesNeedCleanup) unawaited(saveToStorage());
         debugPrint(
           'تم تحميل ${_items.length} عنصر من السلة للمستخدم: $cartKey',
         );
@@ -108,6 +182,7 @@ class CartModel extends ChangeNotifier {
       if (revision != _revision) return;
       debugPrint('خطأ في تحميل السلة من التخزين: $e');
       // في حالة الخطأ، تنظيف السلة للحماية
+      _lineRemovals.clear();
       _items.clear();
     } finally {
       _isLoaded = true;
@@ -126,7 +201,20 @@ class CartModel extends ChangeNotifier {
             : session.currentUserId != null
             ? 'cart_items_${session.currentUserId}'
             : 'cart_items_anonymous';
-    final data = json.encode(_items.map((item) => item.toJson()).toList());
+    _checkRemovalScope();
+    final now = DateTime.now();
+    final data = json.encode(
+      _items.map((item) {
+        final row = item.toJson();
+        final references = _lineRemovals[item.lineKey];
+        references?.removeWhere((reference) => !reference.isValidAt(now));
+        if (references != null && references.isNotEmpty) {
+          row['_recommendationRefs'] =
+              references.map((reference) => reference.toStorage()).toList();
+        }
+        return row;
+      }).toList(),
+    );
     final metadata = json.encode({'storeName': _storeName});
     return _storageQueue = _storageQueue
         .then((_) async {
@@ -137,6 +225,21 @@ class CartModel extends ChangeNotifier {
         .catchError((Object e) {
           debugPrint('Cart persistence failed: $e');
         });
+  }
+
+  /// Choose one placement from the first attributable line in checkout order.
+  ({int lineIndex, RecommendationCartReference reference})?
+  checkoutRecommendation() {
+    _checkRemovalScope();
+    final now = DateTime.now();
+    for (final (index, item) in _items.indexed) {
+      final references = _lineRemovals[item.lineKey];
+      final reference = references?.firstWhereOrNull(
+        (ref) => ref.isValidAt(now),
+      );
+      if (reference != null) return (lineIndex: index, reference: reference);
+    }
+    return null;
   }
 
   void setStoreName(String? name) {
@@ -167,7 +270,10 @@ class CartModel extends ChangeNotifier {
   }
 
   /// إضافة عنصر مع التحقق من المطعم
-  void addItem(CartItem newItem) {
+  void addItem(
+    CartItem newItem, {
+    RecommendationCartReference? recommendation,
+  }) {
     // إذا السلة ليست فارغة ومطعم الطلب الجديد مختلف
     if (currentStoreId != null && currentStoreId != newItem.storeId) {
       // لا نفعل شيء هنا، بل نوفّر التحقق في واجهة المستخدم
@@ -194,6 +300,22 @@ class CartModel extends ChangeNotifier {
     } else {
       _items.add(newItem);
     }
+    final now = DateTime.now();
+    if (recommendation != null &&
+        recommendation.belongsToCurrentSession &&
+        recommendation.branchId == newItem.storeId &&
+        recommendation.productId == newItem.dish.id &&
+        recommendation.isValidAt(now)) {
+      _checkRemovalScope();
+      final references = _lineRemovals.putIfAbsent(newItem.lineKey, () => []);
+      references.removeWhere((reference) => !reference.isValidAt(now));
+      if (references.length < 12 &&
+          !references.any(
+            (reference) => reference.identity == recommendation.identity,
+          )) {
+        references.add(recommendation);
+      }
+    }
 
     _revision++;
     notifyListeners();
@@ -205,6 +327,7 @@ class CartModel extends ChangeNotifier {
     if (idx == -1) return;
     if (newQuantity <= 0) {
       _items.removeAt(idx);
+      _reportRemoval(item.lineKey);
     } else {
       final existing = _items[idx];
       _items[idx] = CartItem(
@@ -229,14 +352,23 @@ class CartModel extends ChangeNotifier {
   }
 
   void removeItem(CartItem item) {
-    _items.removeWhere((r) => r.lineKey == item.lineKey);
+    final index = _items.indexWhere((line) => line.lineKey == item.lineKey);
+    if (index < 0) return;
+    _items.removeAt(index);
+    _reportRemoval(item.lineKey);
     _revision++;
     notifyListeners();
     saveToStorage(); // حفظ تلقائي
   }
 
-  void clear() {
+  void clear({bool trackRemovals = false}) {
     _items.clear();
+    if (trackRemovals) {
+      for (final key in _lineRemovals.keys.toList()) {
+        _reportRemoval(key);
+      }
+    }
+    _lineRemovals.clear();
     _revision++;
     _storeName = null;
     notifyListeners();
@@ -290,6 +422,7 @@ class CartModel extends ChangeNotifier {
         !replaceSavedBasket) {
       return GuestCheckoutCartResult.conflict;
     }
+    _lineRemovals.clear();
     _revision++; // A delayed previous account load cannot overwrite this basket.
     _items
       ..clear()
@@ -312,6 +445,7 @@ class CartModel extends ChangeNotifier {
   /// مسح السلة عند تغيير الجلسة (بدلاً من الحذف، نحمل السلة الصحيحة)
   Future<void> clearOnSessionChange() async {
     // Invalidate any previous account load before switching baskets.
+    _lineRemovals.clear();
     _revision++;
     _items.clear();
     _storeName = null;

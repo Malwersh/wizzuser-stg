@@ -29,6 +29,21 @@ Parameters:
     AllowedValues: [dev, staging, prod]
     Description: Environment name
 
+  RecommendationStoreOffersBaseUrl:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^https://[a-z0-9]+\.execute-api\.us-east-1\.amazonaws\.com/staging$'
+
+  RecommendationEventSigningSecret:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^arn:aws:secretsmanager:us-east-1:699561669180:secret:[a-zA-Z0-9/_+=.@-]+$'
+
+  EnableStoreRecommendationsV9:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['false', 'true']
+
   EnablePointInvoice321:
     Type: String
     Default: 'false'
@@ -109,6 +124,10 @@ Conditions:
     - !Equals [!Ref 'AWS::AccountId', '699561669180']
     - !Equals [!Ref 'AWS::Region', us-east-1]
   IsMultiBranchCampaignsStaging: !And [!Condition IsCommercialStaging, !Equals [!Ref MultiBranchCampaignsEnabled, 'true']]
+  IsStoreRecommendationsV9: !And [!Condition IsQuoteStaging, !Equals [!Ref EnableStoreRecommendationsV9, 'true']]
+  IsRecommendationEventIntake: !And
+    - !Condition IsStoreRecommendationsV9
+    - !Not [!Equals [!Ref RecommendationEventSigningSecret, '']]
   IsCommercialStaging: !And [!Condition IsQuoteStaging, !Equals [!Ref EnableCommercialPricing, 'true']]
   IsOfferUnitAllocationStaging: !And [!Condition IsCommercialStaging, !Equals [!Ref EnableOfferUnitAllocation, 'true']]
   IsBuyGetOffersStaging: !And [!Condition IsOfferUnitAllocationStaging, !Equals [!Ref EnableBuyGetOffers, 'true']]
@@ -124,6 +143,12 @@ Resources:
       Mode: merge
       StageName: !Ref Environment
       Name: !Sub "WizzUser-API-${Environment}"
+      MethodSettings:
+        - ResourcePath: '/~1business~1{businessId}~1products'
+          HttpMethod: POST
+          ThrottlingRateLimit: 15
+          ThrottlingBurstLimit: 30
+          DataTraceEnabled: false
       Cors:
         AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
         AllowHeaders: "'Content-Type,X-Amz-Date,Authorization,X-Customer-Id,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent'"
@@ -821,6 +846,12 @@ Resources:
                 type: aws_proxy
                 httpMethod: POST
                 uri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${WizzUserGetBusinessProductsFunction.Arn}/invocations"
+            post:
+              security: []
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${WizzUserGetBusinessProductsFunction.Arn}/invocations"
             options:
               security: []
               x-amazon-apigateway-integration:
@@ -831,7 +862,7 @@ Resources:
                   "200":
                     statusCode: "200"
                     responseParameters:
-                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent'"
+                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent,X-Wizz-Recommendation-Session'"
                       method.response.header.Access-Control-Allow-Methods: "'DELETE,GET,HEAD,OPTIONS,PATCH,POST,PUT'"
                       method.response.header.Access-Control-Allow-Origin: "'*'"
                     responseTemplates:
@@ -3315,14 +3346,54 @@ Resources:
           GLOBAL_PRODUCTS_TABLE: WhizzMerchants_GlobalProducts
           CATEGORIES_TABLE: WhizzMerchants_Categories
           MERCHANT_PLATFORM_TABLE: staging-MerchantPlatform
+          STORE_RECOMMENDATIONS_V9: !If [IsStoreRecommendationsV9, 'true', 'false']
+          RECOMMENDATION_BUSINESSES_TABLE: WhizzMerchants_Businesses
+          RECOMMENDATION_STORE_OFFERS_BASE_URL: !If [IsStoreRecommendationsV9, !Ref RecommendationStoreOffersBaseUrl, '']
+          DISCOVERY_TABLE: staging-PlatformStaff
+          RECOMMENDATION_EVENTS_ENABLED: !If [IsRecommendationEventIntake, 'true', 'false']
+          RECOMMENDATION_EVENT_KEY: !If
+            - IsRecommendationEventIntake
+            - !Sub '{{resolve:secretsmanager:${RecommendationEventSigningSecret}:SecretString}}'
+            - ''
       Policies:
+        - !If
+          - IsRecommendationEventIntake
+          - Statement:
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/WizzOrders'
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys: ['ORDER#*']
+                  ForAllValues:StringEquals:
+                    dynamodb:Attributes: [PK, SK, userSub, storeId, createdAt, items, status]
+                  'Null':
+                    dynamodb:LeadingKeys: 'false'
+                    dynamodb:Attributes: 'false'
+          - !Ref AWS::NoValue
         - Statement:
+          - Effect: Allow
+            Action: [dynamodb:GetItem, dynamodb:PutItem]
+            Resource: !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/staging-PlatformStaff'
+            Condition:
+              ForAllValues:StringLike:
+                dynamodb:LeadingKeys: ['RECOMMENDATION_EVENTS#????-??-??']
+              'Null':
+                dynamodb:LeadingKeys: 'false'
           - Effect: Allow
             Action: dynamodb:GetItem
             Resource: !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/staging-PlatformStaff'
             Condition:
               ForAllValues:StringEquals:
                 dynamodb:LeadingKeys: [HOME_DISCOVERY]
+          - Effect: Allow
+            Action: dynamodb:GetItem
+            Resource: !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/WhizzMerchants_Businesses'
+            Condition:
+              'Null':
+                dynamodb:Attributes: 'false'
+              ForAllValues:StringEquals:
+                dynamodb:Attributes: [businessId, status, isActive, isDeleted, deletedAt, platformSuspended]
           - Effect: Allow
             Action:
               - dynamodb:GetItem

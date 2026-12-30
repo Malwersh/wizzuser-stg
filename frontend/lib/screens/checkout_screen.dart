@@ -31,6 +31,7 @@ import '../widgets/storefront_value.dart';
 // lib/screens/checkout_screen.dart
 import '../constants/app_colors.dart';
 import '../config/api_config.dart';
+import '../services/business_service.dart';
 import '../services/delivery_quote_checkout.dart';
 import '../widgets/commercial_confirmation_sheet.dart';
 import '../widgets/driver_tip_selector.dart';
@@ -4089,6 +4090,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
 
       final commercialScope = _discountContext(includeTip: true);
+      final recommendation = appState.cart.checkoutRecommendation();
       final result = await _orderService.createOrder(
         storeId: storeId,
         storeName: storeName ?? 'المطعم',
@@ -4185,6 +4187,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _invoices.clear();
         PendingOffer.clear();
         final order = result['order'] as OrderModel;
+        if (recommendation != null) {
+          unawaited(BusinessService.reportRecommendationPurchase(
+            orderId: order.id,
+            lineIndex: recommendation.lineIndex,
+            reference: recommendation.reference,
+          ));
+        }
 
         // إضافة الطلب للقائمة المحلية في OrderService
         _orderService.addOrderToList(order);

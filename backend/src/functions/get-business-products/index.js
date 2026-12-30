@@ -19,8 +19,8 @@ const handler = async (event) => {
     const headers = {
         'Content-Type': 'application/json',
         'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token',
-        'Access-Control-Allow-Methods': 'GET,OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Wizz-Recommendation-Session',
+        'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
     };
     try {
         // Handle preflight requests
@@ -42,6 +42,55 @@ const handler = async (event) => {
                 }),
             };
         }
+        const eventsEnabled = process.env.STORE_RECOMMENDATIONS_V9 === 'true' &&
+            process.env.RECOMMENDATION_EVENTS_ENABLED === 'true';
+        const eventKey = eventsEnabled ? process.env.RECOMMENDATION_EVENT_KEY : undefined;
+        if (event.httpMethod === 'POST') {
+            const options = {db: docClient, table: process.env.DISCOVERY_TABLE, key: eventKey, event, branchId: businessId};
+            const statusCode = event.queryStringParameters?.view === 'recommendation-purchase-v1'
+                ? await require('./recommendation-purchase').collectPurchase({...options, ordersTable: process.env.WIZZORDERS_TABLE})
+                : await require('./recommendation-events').collect(options);
+            return {statusCode, headers: {...headers, 'Cache-Control':'no-store'}, body:''};
+        }
+        const recommendationsView = event.queryStringParameters?.view === 'store-recommendations-v1';
+        const recommendationsReply = recommendations => ({
+            statusCode: 200,
+            headers: {...headers, 'Cache-Control': 'no-store'},
+            body: JSON.stringify({success: true, recommendations}),
+        });
+        let recommendationRevision;
+        if (recommendationsView) {
+            if (process.env.STORE_RECOMMENDATIONS_V9 !== 'true' || !process.env.DISCOVERY_TABLE || !process.env.RECOMMENDATION_BUSINESSES_TABLE) {
+                return recommendationsReply(null);
+            }
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 300);
+            try {
+                const {Item: policy} = await docClient.send(new lib_dynamodb_1.GetCommand({
+                    TableName: process.env.DISCOVERY_TABLE,
+                    Key: {pk:'HOME_DISCOVERY', sk:'RECOMMENDATIONS#CURRENT'}, ConsistentRead: true,
+                }), {abortSignal: controller.signal});
+                recommendationRevision = policy?.published;
+                if (recommendationRevision?.policy?.enabled !== true ||
+                    !recommendationRevision.policy.branches?.includes(businessId)) {
+                    return recommendationsReply(null);
+                }
+                const {Item: business} = await docClient.send(new lib_dynamodb_1.GetCommand({
+                    TableName: process.env.RECOMMENDATION_BUSINESSES_TABLE,
+                    Key: {businessId}, ConsistentRead: true,
+                    ProjectionExpression: 'businessId,#status,isActive,isDeleted,deletedAt,platformSuspended',
+                    ExpressionAttributeNames: {'#status':'status'},
+                }), {abortSignal: controller.signal});
+                if (business?.businessId !== businessId || business.status !== 'approved' ||
+                    business.isActive !== true || business.isDeleted || business.deletedAt ||
+                    business.platformSuspended) return recommendationsReply(null);
+            } catch (error) {
+                console.warn('store_recommendations_unavailable', error?.name);
+                return recommendationsReply(null);
+            } finally {
+                clearTimeout(timer);
+            }
+        }
         console.log(`Fetching products for business: ${businessId}`);
         
         // Prefer the immutable published menu. Branches not migrated yet keep the
@@ -50,6 +99,7 @@ const handler = async (event) => {
             TableName:PLATFORM_TABLE,Key:{pk:`BRANCH#${businessId}`,sk:'MENU_VERSION#ACTIVE'},ConsistentRead:true
         }))).Item;
         const publishedVersion=activeMenu?.publishedVersion;
+        if (recommendationsView && !publishedVersion) return recommendationsReply(null);
         const queryInput = publishedVersion ? {
             TableName:PLATFORM_TABLE,
             KeyConditionExpression:'pk = :pk AND begins_with(sk, :prefix)',
@@ -68,6 +118,7 @@ const handler = async (event) => {
         } while(productCursor);
         
         if (productItems.length === 0) {
+            if (recommendationsView) return recommendationsReply(null);
             console.log(`No products found for business: ${businessId}`);
             return {
                 statusCode: 200,
@@ -221,6 +272,53 @@ const handler = async (event) => {
             };
         });
         
+        // The optional view shares the published menu's stock and availability checks.
+        if (recommendationsView) {
+            const activeProducts = productItems.filter(product => !product.isDeleted && !product.deletedAt);
+            const firstByProduct = activeMenu.recommendationAvailability?.firstByProduct || {};
+            const firstAvailable = new Map(activeProducts.map(product => [
+                product.productId,
+                Object.hasOwn(firstByProduct, product.productId) ? firstByProduct[product.productId] : undefined,
+            ]));
+            const offerProducts = recommendationRevision.policy.sections?.includes('deals')
+                ? await require('./recommendation-offers').loadPublicOfferProducts({
+                    baseUrl: process.env.RECOMMENDATION_STORE_OFFERS_BASE_URL, branchId: businessId,
+                })
+                : undefined;
+            let stats;
+            if (recommendationRevision.policy.sections?.some(id => ['popular','trending','picked'].includes(id))) {
+                try {
+                    const signal = AbortSignal.timeout(300);
+                    const read = sk => docClient.send(new lib_dynamodb_1.GetCommand({
+                        TableName: process.env.DISCOVERY_TABLE,
+                        Key: {pk:'HOME_DISCOVERY', sk}, ConsistentRead: true,
+                    }), {abortSignal: signal});
+                    const [{Item: marker}, {Item: branch}] = await Promise.all([
+                        read('STATS'), read('PRODUCTS#' + businessId),
+                    ]);
+                    if (branch?.asOf && branch.asOf === marker?.asOf &&
+                        Date.parse(branch.expiresAt) > Date.now() &&
+                        branch.recommendationOrders?.version === 1 &&
+                        branch.recommendationOrders.timezone === 'Asia/Baghdad') {
+                        stats = branch.recommendationOrders.counts;
+                    }
+                } catch (error) {
+                    console.warn('recommendation_order_stats_unavailable', error?.name);
+                }
+            }
+            const feed = require('./recommendations').rankStore({
+                branchId: businessId, products: products.filter(product => firstAvailable.has(product.productId)),
+                policy: {...recommendationRevision.policy, version: recommendationRevision.revision},
+                now: Date.now(), firstAvailable, offerProducts, stats,
+            });
+            if (eventKey && feed) {
+                const events = require('./recommendation-events');
+                const receipt = events.issueReceipt(feed, events.headerSession(event.headers), eventKey, Date.now());
+                if (receipt) feed.eventReceipt = receipt;
+            }
+            return recommendationsReply(feed);
+        }
+
         // Sort products by name
         products.sort((a, b) => a.name.localeCompare(b.name));
         return {
