@@ -144,4 +144,35 @@ void main() {
       }
     }
   });
+
+  testWidgets('A lone dish stays compact at the start of a wide section', (
+    tester,
+  ) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const key = ValueKey('single-dish');
+    for (final width in [390.0, 820.0, 1024.0, 1366.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 700));
+      for (final direction in TextDirection.values) {
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: direction,
+            child: RestaurantMenuFrame(
+              child: RestaurantMenuRows(
+                itemCount: 1,
+                itemBuilder: (_, _) => const SizedBox(key: key, height: 140),
+              ),
+            ),
+          ),
+        );
+        final tile = tester.getRect(find.byKey(key));
+        final pane = tester.getRect(find.byType(RestaurantMenuRows));
+        expect(tile.width, width == 390 ? pane.width : 320);
+        if (direction == TextDirection.rtl) {
+          expect(tile.right, pane.right);
+        } else {
+          expect(tile.left, pane.left);
+        }
+      }
+    }
+  });
 }
