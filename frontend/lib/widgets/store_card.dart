@@ -1,3 +1,4 @@
+import 'merchant_offer_badge.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -321,6 +322,7 @@ class _StoreCardState extends State<StoreCard> {
                       Text('Location: ${widget.store.location}'),
                       SizedBox(height: 4),
                       _buildStatusIndicator(),
+                      MerchantOfferBadge(branchId: widget.store.id),
                     ],
                   ),
                   trailing: widget.isCompact ? null : Icon(Icons.info_outline),

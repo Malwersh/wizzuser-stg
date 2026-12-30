@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:foodapp_user/models/store_offer_slot.dart';
+import 'package:foodapp_user/models/store_discount.dart';
 import 'package:foodapp_user/widgets/store_offers_section.dart';
 
 StoreOffer offer(
@@ -24,17 +25,195 @@ StoreOffer offer(
   'itemIds': ['p'],
 });
 void main() {
-  test('creative separates real value, unit and scope for every offer type', () {
-    StoreOffer value(Map<String, dynamic> extra) => StoreOffer.fromJson({'id':'x','source':'merchant','origin':'merchant','kind':'items','type':'percentage','value':40,...extra});
-    final percentage = value({'calculationMode':'perItem'});
-    expect(percentage.displayValue, '40'); expect(percentage.displayUnit, '٪');
-    expect(percentage.displayCaption, 'خصم لكل قطعة');
-    final fixed = value({'type':'fixed','value':1500,'kind':'order'});
-    expect(fixed.displayUnit, 'د.ع'); expect(fixed.displayCaption, 'خصم على الطلب');
-    final free = value({'type':'freeDelivery','kind':'delivery'});
-    expect(free.displayValue, 'مجاني'); expect(free.displayUnit, '');
-    expect(free.displayCaption, 'توصيل طلبك');
+  test('item badges include overlapping live scopes even outside the area', () {
+    final categoryOffer = StoreOffer.fromMerchantDiscount(
+      StoreDiscount.fromJson({
+        'discountId': 'category',
+        'businessId': 'branch',
+        'type': 'percentage',
+        'value': 10,
+        'applicability': 'specificCategories',
+        'applicableCategoryIds': ['food'],
+        'discovery': {'area': 'outside'},
+      }),
+    );
+    final indexed = indexStoreOffersByProduct(
+      offers: [
+        offer('item'),
+        offer('item'),
+        categoryOffer,
+        offer('expired', end: '2000-01-01'),
+        offer('delivery', kind: 'delivery'),
+        offer('order', kind: 'order'),
+      ],
+      productCategories: {'p': 'food', 'p2': 'food', 'p3': 'drink'},
+      now: DateTime.utc(2026, 12, 29),
+    );
+    expect(indexed['p']!.map((item) => item.id), ['item', 'category']);
+    expect(indexed['p2']!.single.id, 'category');
+    expect(indexed.containsKey('p3'), isFalse);
   });
+
+  testWidgets(
+    'restaurant folio previews offers and opens all 24 across widths',
+    (tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      var openedAll = false;
+      String? openedOffer;
+      final rows = List.generate(24, (i) => offer('offer-$i'));
+      final config = StoreOfferSlot.fromJson({'maxCards': 4});
+      for (final size in [
+        const Size(320, 640),
+        const Size(390, 844),
+        const Size(430, 932),
+        const Size(600, 380),
+        const Size(768, 1024),
+        const Size(820, 1180),
+        const Size(1024, 768),
+        const Size(1280, 800),
+        const Size(1440, 900),
+      ]) {
+        for (final direction in TextDirection.values) {
+          await tester.binding.setSurfaceSize(size);
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Directionality(
+                textDirection: direction,
+                child: MediaQuery(
+                  data: MediaQueryData(
+                    size: size,
+                    textScaler: TextScaler.linear(1.6),
+                  ),
+                  child: Scaffold(
+                    body: SingleChildScrollView(
+                      child: StoreOffersSection(
+                        title: 'عروض المطعم',
+                        description: '',
+                        config: config,
+                        offers: rows,
+                        compact: true,
+                        onDetails: (offer) => openedOffer = offer.id,
+                        onBrowse: (_) {},
+                        onShowAll: () => openedAll = true,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          final rails = tester.widgetList<SingleChildScrollView>(
+            find.byType(SingleChildScrollView),
+          );
+          expect(
+            rails.where((rail) => rail.scrollDirection == Axis.horizontal),
+            size.width < 600 ? hasLength(1) : isEmpty,
+          );
+          expect(find.text('View all (24)'), findsOneWidget);
+        }
+      }
+      await tester.tap(find.text('40% off').first);
+      expect(openedOffer, 'offer-0');
+      await tester.tap(find.text('View all (24)'));
+      expect(openedAll, isTrue);
+      expect(
+        config.select(rows, DateTime.now(), preview: false),
+        hasLength(24),
+      );
+    },
+  );
+
+  test(
+    'creative separates real value, unit and scope for every offer type',
+    () {
+      StoreOffer value(Map<String, dynamic> extra) => StoreOffer.fromJson({
+        'id': 'x',
+        'source': 'merchant',
+        'origin': 'merchant',
+        'kind': 'items',
+        'type': 'percentage',
+        'value': 40,
+        ...extra,
+      });
+      final percentage = value({'calculationMode': 'perItem'});
+      expect(percentage.displayValue, '40');
+      expect(percentage.displayUnit, '٪');
+      expect(percentage.displayCaption, 'خصم لكل قطعة');
+      final fixed = value({'type': 'fixed', 'value': 1500, 'kind': 'order'});
+      expect(fixed.displayUnit, 'د.ع');
+      expect(fixed.displayCaption, 'خصم على الطلب');
+      final free = value({'type': 'freeDelivery', 'kind': 'delivery'});
+      expect(free.displayValue, 'مجاني');
+      expect(free.displayUnit, '');
+      expect(free.displayCaption, 'توصيل طلبك');
+    },
+  );
+
+  test(
+    'store cards explain the area, hours and first order separately from price',
+    () {
+      final offer = StoreOffer.fromMerchantDiscount(
+        StoreDiscount.fromJson({
+          'discountId': 'koosh',
+          'businessId': 'branch',
+          'title': 'خصم كووش',
+          'type': 'percentage',
+          'value': 10,
+          'minimumOrderAmount': 20000,
+          'firstOrderOnly': true,
+          'discovery': {
+            'area': 'outside',
+            'includedRegions': ['مركز المناذرة'],
+            'weeklySchedule': [
+              {'day': 4, 'startMinute': 1200, 'endMinute': 60},
+            ],
+          },
+        }),
+      );
+      expect(offer.brief, contains('لأول طلب فقط'));
+      expect(offer.brief, contains('للتوصيل داخل مركز المناذرة'));
+      expect(offer.brief, contains('العرض غير متاح لعنوان التوصيل الحالي'));
+      expect(offer.fullTerms, contains('الخميس ٢٠:٠٠–٠١:٠٠ (اليوم التالي)'));
+      expect(offer.fullTerms, contains('بتوقيت بغداد'));
+    },
+  );
+
+  testWidgets(
+    'merchant section shows all action only beyond eligible preview',
+    (tester) async {
+      var opened = 0;
+      final config = StoreOfferSlot.fromJson({'maxCards': 4});
+      final available = List.generate(5, (i) => offer('offer${i + 1}'));
+      Future<void> render(List<StoreOffer> offers) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: StoreOffersSection(
+                title: 'عروض المطعم',
+                description: '',
+                config: config,
+                offers: offers,
+                onDetails: (_) {},
+                onBrowse: (_) {},
+                onShowAll: () => opened++,
+              ),
+            ),
+          ),
+        ),
+      );
+      await render([...available.take(4), offer('expired', end: '2000-01-01')]);
+      expect(find.text('عرض جميع العروض'), findsNothing);
+      await render(available);
+      await tester.tap(find.text('عرض جميع العروض'));
+      expect(opened, 1);
+      expect(
+        config.select(available, DateTime.now(), preview: false).length,
+        5,
+      );
+    },
+  );
 
   testWidgets(
     'image slot spotlight keeps every offer in a single horizontal rail',

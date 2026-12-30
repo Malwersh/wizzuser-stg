@@ -821,7 +821,8 @@ class OrderService extends ChangeNotifier {
         'OFFER_PAUSED': 'أوقف المطعم هذا العرض مؤقتًا. اختر عرضًا آخر.',
         'OFFER_NOT_STARTED': 'لم تبدأ فترة هذا العرض بعد.',
         'OFFER_EXPIRED': 'انتهت فترة هذا العرض. اختر عرضًا آخر.',
-        'OFFER_OUTSIDE_WEEKLY_SCHEDULE': 'هذا العرض غير متاح في هذا الوقت. اختر عرضًا آخر.',
+        'OFFER_OUTSIDE_WEEKLY_SCHEDULE':
+            'هذا العرض غير متاح في هذا الوقت. اختر عرضًا آخر.',
         'OFFER_EXHAUSTED': 'اكتملت الاستخدامات المتاحة لهذا العرض.',
         'OFFER_NO_SAVINGS':
             'هذا العرض لا يحقق توفيراً لهذه السلة بعد التقريب نزولاً إلى مضاعفات 250 د.ع. اختر عرضاً آخر أو أزل العرض للمتابعة.',
@@ -944,6 +945,7 @@ class OrderService extends ChangeNotifier {
     String storeId, {
     String? addressId,
     List<String> itemIds = const [],
+    bool discoverInStore = false,
   }) async {
     final owner = SessionService.instance.currentUserId;
     try {
@@ -956,6 +958,7 @@ class OrderService extends ChangeNotifier {
                 if (SessionService.instance.isLoggedIn)
                   'userId': SessionService.instance.currentUserId!,
                 if (addressId != null) 'addressId': addressId,
+                if (discoverInStore) 'surface': 'store',
                 if (itemIds.isNotEmpty) 'itemIds': itemIds.join(','),
               },
             ),

@@ -1,5 +1,6 @@
 import '../services/restaurant_availability_service.dart';
 import '../utils/currency_format.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import 'menu_item_price.dart';
 import 'storefront_value.dart';
 import 'package:flutter/material.dart';
@@ -286,22 +287,32 @@ class RestaurantSummaryCard extends StatelessWidget {
 /// Shared image and add control for both horizontal cards and vertical menu rows.
 class RestaurantProductPhoto extends StatelessWidget {
   final ProductModel product;
+  final Widget? offerBadge;
   final bool available;
   final VoidCallback onAdd;
+  final VoidCallback? onRemove;
+  final int quantity;
+  final bool square;
+  final bool compact;
   const RestaurantProductPhoto({
     super.key,
     required this.product,
+    this.offerBadge,
     required this.available,
     required this.onAdd,
+    this.onRemove,
+    this.quantity = 0,
+    this.square = false,
+    this.compact = false,
   });
   @override
   Widget build(BuildContext context) => AspectRatio(
-    aspectRatio: 1.12,
+    aspectRatio: square ? 1 : 1.12,
     child: Stack(
       fit: StackFit.expand,
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(square ? 12 : 16),
           child: ColoredBox(
             color: const Color(0xFFF1F3F6),
             child:
@@ -323,40 +334,132 @@ class RestaurantProductPhoto extends StatelessWidget {
                     ),
           ),
         ),
-        if (!available) const ColoredBox(color: Color(0x88FFFFFF)),
-        PositionedDirectional(
-          end: 8,
-          bottom: 8,
-          child: Material(
-            color: Colors.white,
-            elevation: 2,
-            shadowColor: const Color(0x3000296B),
-            shape: const CircleBorder(),
-            child: IconButton(
-              tooltip: 'إضافة إلى السلة',
-              onPressed: available ? onAdd : null,
-              icon: const Icon(Icons.add_rounded),
-              color: AppColors.secondary,
-              constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-              padding: EdgeInsets.zero,
+        if (!available)
+          ClipRRect(
+            borderRadius: BorderRadius.circular(square ? 12 : 16),
+            child: const ColoredBox(color: Color(0x88FFFFFF)),
+          ),
+        if (offerBadge != null)
+          PositionedDirectional(
+            start: 6,
+            end: 6,
+            top: 6,
+            child: Align(
+              alignment: AlignmentDirectional.topStart,
+              child: offerBadge,
             ),
           ),
-        ),
+        if (square && available && quantity > 0 && onRemove != null)
+          PositionedDirectional(
+            end: 4,
+            bottom: 4,
+            child: Material(
+              borderRadius: BorderRadius.circular(9),
+              color: Colors.white,
+              elevation: 2,
+              shadowColor: const Color(0x30182F48),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _quantityButton(context, Icons.remove_rounded, onRemove!),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 18,
+                      maxWidth: 25,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        NumberFormat.decimalPattern(
+                          Localizations.maybeLocaleOf(context)?.languageCode,
+                        ).format(quantity),
+                        style: const TextStyle(
+                          color: Color(0xFF132C45),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                  _quantityButton(context, Icons.add_rounded, onAdd),
+                ],
+              ),
+            ),
+          )
+        else if (!square || available)
+          PositionedDirectional(
+            end: square ? 5 : 8,
+            bottom: square ? 5 : 8,
+            child: Material(
+              color: Colors.white,
+              elevation: 2,
+              shadowColor: const Color(0x3000296B),
+              shape: const CircleBorder(),
+              child: IconButton(
+                tooltip:
+                    square
+                        ? _actionLabel(
+                          context,
+                          'إضافة إلى السلة',
+                          'Add to cart',
+                        )
+                        : 'إضافة إلى السلة',
+                onPressed: available ? onAdd : null,
+                icon: const Icon(Icons.add_rounded),
+                color: square ? const Color(0xFF0C3862) : AppColors.secondary,
+                constraints: BoxConstraints.tightFor(
+                  width: square && !compact ? 44 : 40,
+                  height: square && !compact ? 44 : 40,
+                ),
+                padding: EdgeInsets.zero,
+              ),
+            ),
+          ),
       ],
     ),
   );
+
+  Widget _quantityButton(
+    BuildContext context,
+    IconData icon,
+    VoidCallback tap,
+  ) {
+    final add = icon == Icons.add_rounded;
+    final size = Size(compact ? 28 : 32, compact ? 34 : 36);
+    return SizedBox.fromSize(
+      size: size,
+      child: IconButton(
+        icon: Icon(icon, size: 18),
+        color: const Color(0xFF132C45),
+        tooltip:
+            add
+                ? _actionLabel(context, 'زيادة الكمية', 'Increase quantity')
+                : _actionLabel(context, 'إنقاص الكمية', 'Decrease quantity'),
+        style: IconButton.styleFrom(
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        padding: EdgeInsets.zero,
+        onPressed: tap,
+      ),
+    );
+  }
 }
 
-/// Photo-first menu card. All actions use the same availability gates as the list.
+String _actionLabel(BuildContext context, String ar, String en) =>
+    Localizations.maybeLocaleOf(context)?.languageCode == 'ar' ? ar : en;
+
 class RestaurantProductCard extends StatelessWidget {
   final ProductModel product;
-  final bool available;
+  final Widget? offerBadge;
+  final bool available, showDescription;
   final VoidCallback onDetails;
   final VoidCallback onAdd;
   final String? unavailableReason;
   const RestaurantProductCard({
     super.key,
     required this.product,
+    this.offerBadge,
+    this.showDescription = false,
     required this.available,
     required this.onDetails,
     required this.onAdd,
@@ -371,6 +474,7 @@ class RestaurantProductCard extends StatelessWidget {
       children: [
         RestaurantProductPhoto(
           product: product,
+          offerBadge: offerBadge,
           available: available,
           onAdd: onAdd,
         ),
@@ -386,11 +490,23 @@ class RestaurantProductCard extends StatelessWidget {
             color: Color(0xFF172338),
           ),
         ),
+        if (showDescription && product.description.isNotEmpty)
+          Text(
+            product.description,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Color(0xFF687986),
+              fontSize: 12.5,
+              height: 1.45,
+            ),
+          ),
         const SizedBox(height: 4),
         MenuItemPrice(
           branch: product.businessId,
           product: product.id,
           original: product.price,
+          showOfferCondition: showDescription,
         ),
         if (!available)
           Padding(
@@ -409,17 +525,23 @@ class RestaurantProductCard extends StatelessWidget {
 
 class RestaurantMenuTile extends StatelessWidget {
   final ProductModel product;
+  final Widget? offerBadge;
   final bool available;
   final bool isBestseller;
+  final bool detailsFirst, showOfferCondition;
   final String? unavailableReason;
   final VoidCallback onDetails;
   final String? ratingOverride;
   final String? reviewsOverride;
   final VoidCallback onAdd;
+  final VoidCallback? onRemove;
+  final int quantity;
+  final double? menuContentWidth;
 
   const RestaurantMenuTile({
     super.key,
     required this.product,
+    this.offerBadge,
     required this.available,
     required this.onDetails,
     this.ratingOverride,
@@ -427,70 +549,150 @@ class RestaurantMenuTile extends StatelessWidget {
     required this.onAdd,
     this.unavailableReason,
     this.isBestseller = false,
+    this.detailsFirst = false,
+    this.menuContentWidth,
+    this.quantity = 0,
+    this.onRemove,
+    this.showOfferCondition = false,
   });
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      final contentWidth = menuContentWidth ?? width;
+      final compact = contentWidth <= 300;
+      final relaxed = contentWidth >= 460;
+      final menuNameSize =
+          compact
+              ? 16.0
+              : relaxed
+              ? 19.0
+              : 18.0;
+      final menuDescriptionSize =
+          compact
+              ? 13.0
+              : relaxed
+              ? 15.0
+              : 14.0;
       final imageWidth =
-          constraints.maxWidth >= 330 ? 165.0 : constraints.maxWidth * .47;
+          detailsFirst
+              ? switch (contentWidth) {
+                <= 300 => 100.0,
+                < 460 => (contentWidth * .35).clamp(100.0, 122.0),
+                < 650 => 130.0,
+                < 900 => 122.0,
+                < 1250 => 142.0,
+                _ => 130.0,
+              }
+              : width >= 330
+              ? 165.0
+              : width * .47;
+      final direction = Directionality.of(context);
       return InkWell(
         onTap: available ? onDetails : null,
         borderRadius: BorderRadius.circular(16),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          textDirection:
+              detailsFirst
+                  ? (direction == TextDirection.rtl
+                      ? TextDirection.ltr
+                      : TextDirection.rtl)
+                  : direction,
+          crossAxisAlignment:
+              detailsFirst
+                  ? CrossAxisAlignment.center
+                  : CrossAxisAlignment.start,
           children: [
             SizedBox(
               width: imageWidth,
               child: RestaurantProductPhoto(
                 product: product,
+                offerBadge: detailsFirst ? null : offerBadge,
+                square: detailsFirst,
+                compact: compact,
+                quantity: quantity,
+                onRemove: onRemove,
                 available: available,
                 onAdd: onAdd,
               ),
             ),
-            const SizedBox(width: 14),
+            SizedBox(
+              width:
+                  detailsFirst
+                      ? (compact
+                          ? 11
+                          : contentWidth >= 1250
+                          ? 16
+                          : contentWidth >= 900
+                          ? 18
+                          : relaxed && contentWidth < 650
+                          ? 16
+                          : 14)
+                      : 14,
+            ),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.only(top: 4),
+                padding: EdgeInsets.only(top: detailsFirst ? 0 : 4),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       product.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
+                      maxLines: detailsFirst ? null : 2,
+                      overflow: detailsFirst ? null : TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: detailsFirst ? menuNameSize : 15,
                         fontWeight: FontWeight.w700,
                         height: 1.4,
-                        color: Color(0xFF172338),
+                        color:
+                            detailsFirst
+                                ? const Color(0xFF132C45)
+                                : const Color(0xFF172338),
                       ),
                     ),
                     if (product.description.isNotEmpty)
                       Padding(
-                        padding: const EdgeInsets.only(top: 6),
+                        padding: EdgeInsets.only(top: detailsFirst ? 3 : 6),
                         child: Text(
                           product.description,
-                          maxLines: 3,
+                          maxLines: detailsFirst ? 2 : 3,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
+                          style: TextStyle(
+                            fontSize: detailsFirst ? menuDescriptionSize : 12,
                             height: 1.5,
-                            color: Color(0xFF697587),
+                            color:
+                                detailsFirst
+                                    ? const Color(0xFF687781)
+                                    : const Color(0xFF697587),
                           ),
                         ),
                       ),
-                    const SizedBox(height: 8),
+                    SizedBox(height: detailsFirst ? 5 : 8),
                     MenuItemPrice(
                       branch: product.businessId,
                       product: product.id,
                       original: product.price,
+                      showOfferCondition: showOfferCondition,
+                      menuFontSize: detailsFirst ? menuNameSize : null,
                     ),
+                    if (detailsFirst && offerBadge != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 5),
+                        child: offerBadge!,
+                      ),
                     if (!available)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
-                          unavailableReason ?? 'غير متاح حالياً',
+                          unavailableReason ??
+                              (detailsFirst
+                                  ? _actionLabel(
+                                    context,
+                                    'غير متوفر الآن',
+                                    'Unavailable now',
+                                  )
+                                  : 'غير متاح حالياً'),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(

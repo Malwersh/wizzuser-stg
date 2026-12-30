@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/store_discount.dart';
 import 'pending_offer.dart';
-import 'session_service.dart';
+import 'interface_layout_service.dart';
 
 class PricedMenuOffer {
   final StoreDiscount offer;
@@ -18,8 +18,7 @@ class MenuOfferPricing extends ChangeNotifier {
   final String Function() account;
   MenuOfferPricing({DateTime Function()? now, String Function()? account})
     : now = now ?? DateTime.now,
-      account =
-          account ?? (() => SessionService.instance.currentUserId ?? 'guest');
+      account = account ?? (() => InterfaceLayoutService.instance.scope);
   final _branches = <String, Map<String, PricedMenuOffer>>{};
   String? _owner;
   Timer? _timer;

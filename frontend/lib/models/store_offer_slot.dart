@@ -24,7 +24,11 @@ class StoreOfferSlot {
       maxCards = j['maxCards'] ?? 4,
       showImage = j['showImage'] != false,
       showSource = j['showSource'] != false;
-  List<StoreOffer> select(List<StoreOffer> offers, DateTime now) {
+  List<StoreOffer> select(
+    List<StoreOffer> offers,
+    DateTime now, {
+    bool preview = true,
+  }) {
     final seen = <String>{};
     final result =
         offers
@@ -54,7 +58,7 @@ class StoreOfferSlot {
       result.sort(
         (a, b) => a.key.compareTo(b.key),
       ); // stable; never claim nominal percentage is best saving
-    return result.take(maxCards).toList();
+    return preview ? result.take(maxCards).toList() : result;
   }
 }
 
@@ -76,6 +80,7 @@ class StoreOffer {
   final DateTime? startAt, endAt;
   final DiscountTerms terms;
   final PlatformBenefit? benefit;
+  final StoreDiscountDiscovery? discovery;
   StoreOffer.fromJson(Map<String, dynamic> j)
     : id = j['id'],
       source = j['source'],
@@ -99,16 +104,21 @@ class StoreOffer {
         ...j,
         'maxDiscountAmount': j['maximumSavings'],
       }),
-      benefit = null;
+      benefit = null,
+      discovery = null;
   StoreOffer.fromMerchantDiscount(StoreDiscount discount)
     : id = discount.discountId,
       source = 'merchant',
       origin = 'merchant',
-      kind = discount.type == 'freeDelivery'
-          ? 'delivery'
-          : ['specificItems', 'specificCategories'].contains(discount.applicability)
-          ? 'items'
-          : 'order',
+      kind =
+          discount.type == 'freeDelivery'
+              ? 'delivery'
+              : [
+                'specificItems',
+                'specificCategories',
+              ].contains(discount.applicability)
+              ? 'items'
+              : 'order',
       title = discount.title,
       description = discount.description,
       type = discount.type,
@@ -124,7 +134,8 @@ class StoreOffer {
       startAt = discount.validFrom,
       endAt = discount.validTo,
       terms = discount.terms,
-      benefit = null;
+      benefit = null,
+      discovery = discount.discovery;
   StoreOffer.fromBenefit(PlatformBenefit b)
     : id = b.id,
       source = 'benefit',
@@ -146,7 +157,8 @@ class StoreOffer {
       startAt = b.startAt,
       endAt = b.endAt,
       terms = const DiscountTerms(),
-      benefit = b;
+      benefit = b,
+      discovery = null;
   String get key => '$source:$id';
   bool live(DateTime now) =>
       (startAt == null || !now.isBefore(startAt!)) &&
@@ -188,6 +200,10 @@ class StoreOffer {
     if (minimumOrder > 0) 'للطلبات من ${formatIqd(minimumOrder)}',
     if (maximumSavings != null) 'حتى ${formatIqd(maximumSavings!)}',
     if (terms.firstOrderOnly) 'لأول طلب فقط',
+    if (discovery?.regionTerms case final region?) region,
+    if (discovery?.hours.isNotEmpty == true && discovery!.withinWeeklySchedule)
+      'في أوقات محددة',
+    if (discovery?.currentRestriction case final restriction?) restriction,
     if (benefit != null) 'المتبقي ${benefit!.remaining} استخدام',
   ].join(' • ');
   String get fullTerms => [
@@ -196,6 +212,11 @@ class StoreOffer {
       applicability: applicability,
       end: endAt,
     ),
+    if (discovery?.regionTerms case final region?) region,
+    if (discovery?.hours.isNotEmpty == true)
+      '${discovery!.hours.join('، ')} بتوقيت بغداد',
+    if (discovery?.maxUnits case final units?)
+      'حتى ${formatDiscountNumber(units.toDouble())} قطعة في الطلب',
     if (benefit != null && benefit!.maximumRoadMeters > 0)
       'ضمن مسافة توصيل حتى ${(benefit!.maximumRoadMeters / 1000).toStringAsFixed(1)} كم',
     if (benefit != null && maximumSavings != null)
@@ -209,4 +230,29 @@ class StoreOffer {
           : applicability == 'specificCategories'
           ? categoryIds.contains(category)
           : false;
+}
+
+/// Explicit merchandise scopes only. A basket-wide or delivery offer does not
+/// imply any particular item carries a discount.
+Map<String, List<StoreOffer>> indexStoreOffersByProduct({
+  required Iterable<StoreOffer> offers,
+  required Map<String, String> productCategories,
+  required DateTime now,
+}) {
+  final seen = <String>{};
+  final merchandise =
+      offers
+          .where(
+            (offer) =>
+                offer.kind == 'items' && offer.live(now) && seen.add(offer.key),
+          )
+          .toList();
+  final byItem = <String, List<StoreOffer>>{};
+  for (final entry in productCategories.entries) {
+    final matches = merchandise
+        .where((offer) => offer.includes(entry.key, entry.value))
+        .toList(growable: false);
+    if (matches.isNotEmpty) byItem[entry.key] = matches;
+  }
+  return byItem;
 }

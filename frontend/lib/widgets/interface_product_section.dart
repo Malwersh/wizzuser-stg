@@ -9,6 +9,7 @@ class InterfaceProductSection extends StatelessWidget {
   final bool Function(ProductModel) available;
   final String? Function(ProductModel) reason;
   final void Function(ProductModel) onOpen, onAdd;
+  final Widget? Function(ProductModel)? offerBadge;
   const InterfaceProductSection({
     super.key,
     required this.section,
@@ -17,12 +18,14 @@ class InterfaceProductSection extends StatelessWidget {
     required this.reason,
     required this.onOpen,
     required this.onAdd,
+    this.offerBadge,
   });
   @override
   Widget build(BuildContext context) {
     if (products.isEmpty) return const SizedBox.shrink();
     Widget card(ProductModel p) => RestaurantProductCard(
       product: p,
+      offerBadge: offerBadge?.call(p),
       available: available(p),
       unavailableReason: reason(p),
       onDetails: () => onOpen(p),
@@ -69,6 +72,7 @@ class InterfaceProductSection extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 12),
                 child: RestaurantMenuTile(
                   product: p,
+                  offerBadge: offerBadge?.call(p),
                   available: available(p),
                   unavailableReason: reason(p),
                   onDetails: () => onOpen(p),

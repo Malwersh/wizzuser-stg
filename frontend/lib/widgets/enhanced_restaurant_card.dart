@@ -1,3 +1,4 @@
+import 'merchant_offer_badge.dart';
 import '../utils/currency_format.dart';
 import 'storefront_value.dart';
 import 'discovery/restaurant_feed_tile.dart';
@@ -800,10 +801,13 @@ class _EnhancedRestaurantCardState extends State<EnhancedRestaurantCard> {
                     }
                   },
                 ),
-        metadata:
-            category == null
-                ? const SizedBox.shrink()
-                : Text(category, style: _cardContextStyle),
+        metadata: Wrap(
+          spacing: 8,
+          children: [
+            if (category != null) Text(category, style: _cardContextStyle),
+            MerchantOfferBadge(branchId: widget.store.id),
+          ],
+        ),
         arrival: _buildCardMetric(
           Icons.schedule_outlined,
           'وقت التوصيل المتوقع',
@@ -906,6 +910,7 @@ class _EnhancedRestaurantCardState extends State<EnhancedRestaurantCard> {
                             _buildStatusBadge(),
                           ],
                         ),
+                        MerchantOfferBadge(branchId: widget.store.id),
                         const SizedBox(height: 4),
                         Text(
                           widget.store.categoryLabelAr ?? 'متجر',
