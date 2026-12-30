@@ -1,6 +1,7 @@
 import 'widgets/keyboard_dismissal.dart';
 import 'services/activity_link_navigation.dart';
 import 'services/live_activity_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -18,12 +19,14 @@ void main() async {
   // تأكد من تهيئة Flutter
   WidgetsFlutterBinding.ensureInitialized();
   
-  // إعداد orientation للجهاز
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-    DeviceOrientation.portraitDown,
-  ]);
-  
+  // iOS uses the separate iPhone and iPad orientation lists in Info.plist.
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) {
+    await SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]);
+  }
+
   // ضمان دعم النصوص العربية
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
