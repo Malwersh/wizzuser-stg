@@ -1,3 +1,4 @@
+import 'restaurant_layout.dart';
 import 'package:flutter/material.dart';
 
 import '../models/recommendation_cart_reference.dart';
@@ -90,39 +91,41 @@ class _StoreRecommendationsState extends State<StoreRecommendations> {
     if (sections is! List || sections.isEmpty) return const SizedBox.shrink();
     final arabic = Localizations.localeOf(context).languageCode == 'ar';
     final allLabel = arabic ? 'عرض الكل' : 'See all';
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final w = constraints.maxWidth;
-        final (min, max) =
-            w < 600
-                ? (122.0, 176.0)
-                : w < 1024
-                ? (160.0, 210.0)
-                : (185.0, 225.0);
-        final cardWidth =
-            (w /
-                    (w < 600
-                        ? 2.65
-                        : w < 1024
-                        ? 4.0
-                        : 5.4))
-                .clamp(min, max)
-                .toDouble();
-        return Column(
-          children: [
-            for (final section in sections.take(3))
-              if (section is Map)
-                if (_titles[section['titleKey']] case final title?)
-                  _rail(
-                    context,
-                    section,
-                    arabic ? title.$1 : title.$2,
-                    allLabel,
-                    cardWidth,
-                  ),
-          ],
-        );
-      },
+    return RestaurantContentFrame(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final w = constraints.maxWidth;
+          final (min, max) =
+              w < 600
+                  ? (122.0, 176.0)
+                  : w < 1024
+                  ? (160.0, 210.0)
+                  : (185.0, 225.0);
+          final cardWidth =
+              (w /
+                      (w < 600
+                          ? 2.65
+                          : w < 1024
+                          ? 4.0
+                          : 5.4))
+                  .clamp(min, max)
+                  .toDouble();
+          return Column(
+            children: [
+              for (final section in sections.take(3))
+                if (section is Map)
+                  if (_titles[section['titleKey']] case final title?)
+                    _rail(
+                      context,
+                      section,
+                      arabic ? title.$1 : title.$2,
+                      allLabel,
+                      cardWidth,
+                    ),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -176,8 +179,12 @@ class _StoreRecommendationsState extends State<StoreRecommendations> {
               rankingVersion: data['rankingVersion'],
             ),
     };
+    final layout = RestaurantLayout.of(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 12),
+      padding: EdgeInsets.only(
+        top: layout.sectionGap,
+        bottom: layout.sectionGap,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -186,7 +193,10 @@ class _StoreRecommendationsState extends State<StoreRecommendations> {
               Expanded(
                 child: Text(
                   title,
-                  style: Theme.of(context).textTheme.titleLarge,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontSize: layout.sectionTitle,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               if (all.length > preview.length)
@@ -206,7 +216,7 @@ class _StoreRecommendationsState extends State<StoreRecommendations> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 for (final (index, product) in preview.indexed) ...[
-                  if (index > 0) const SizedBox(width: 12),
+                  if (index > 0) SizedBox(width: layout.sectionGap),
                   SizedBox(
                     width: width,
                     child: _card(product, placements[product.id]),

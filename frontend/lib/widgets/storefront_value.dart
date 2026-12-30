@@ -234,10 +234,13 @@ class _StorefrontValueState extends State<StorefrontValue> {
 class StorefrontMinimum extends StatelessWidget {
   final String branchId;
   final bool metricLayout;
+  final double metricSize, metricLabelSize;
   const StorefrontMinimum({
     super.key,
     required this.branchId,
     this.metricLayout = false,
+    this.metricSize = 18,
+    this.metricLabelSize = 12,
   });
   @override
   Widget build(BuildContext context) {
@@ -258,19 +261,19 @@ class StorefrontMinimum extends StatelessWidget {
               Text(
                 minimum == null ? 'غير محدد' : formatIqd(minimum, arabic: true),
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 18,
+                style: TextStyle(
+                  fontSize: metricSize,
                   fontWeight: FontWeight.w700,
                   color: Color(0xFF00296B),
                 ),
               ),
               const SizedBox(height: 6),
-              const Row(
+              Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(
                     Icons.shopping_basket_outlined,
-                    size: 15,
+                    size: metricLabelSize + 3,
                     color: Color(0xFF647184),
                   ),
                   SizedBox(width: 5),
@@ -278,7 +281,10 @@ class StorefrontMinimum extends StatelessWidget {
                     child: Text(
                       'الحد الأدنى للأصناف',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: Color(0xFF647184)),
+                      style: TextStyle(
+                        fontSize: metricLabelSize,
+                        color: const Color(0xFF647184),
+                      ),
                     ),
                   ),
                 ],

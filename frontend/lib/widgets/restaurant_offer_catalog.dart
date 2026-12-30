@@ -1,3 +1,4 @@
+import 'restaurant_layout.dart';
 import 'package:flutter/material.dart';
 import '../models/store_offer_slot.dart';
 import '../utils/currency_format.dart';
@@ -721,110 +722,109 @@ class RestaurantOfferFolio extends StatelessWidget {
   final ValueChanged<StoreOffer> onDetails;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final width = box.maxWidth;
-      final gutter =
-          width < 360
-              ? 13.0
-              : width < 600
-              ? 18.0
-              : width < 1024
-              ? 26.0
-              : width < 1280
-              ? 34.0
-              : 40.0;
-      final priority = offers.where(
-        (o) => o.kind == 'order' || o.kind == 'delivery',
-      );
-      final first =
-          priority
-              .where((o) => offerRestriction(context, o) == null)
-              .firstOrNull ??
-          priority.firstOrNull ??
-          offers.first;
-      final rest = offers.where((o) => o.key != first.key);
-      final second =
-          rest.where((o) => o.kind == 'delivery').firstOrNull ??
-          rest.where((o) => o.kind == 'order').firstOrNull ??
-          rest.firstOrNull;
-      final shown = [first, if (second != null) second];
-      final tiles = [
-        for (final offer in shown)
-          _folioCard(context, offer, first: offer.key == first.key),
-      ];
-      return Padding(
-        padding: EdgeInsets.fromLTRB(gutter, width >= 600 ? 16 : 13, gutter, 0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: const TextStyle(
-                      color: _navy,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
+  Widget build(BuildContext context) => RestaurantContentFrame(
+    child: LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth;
+        final layout = RestaurantLayout.of(context);
+        final priority = offers.where(
+          (o) => o.kind == 'order' || o.kind == 'delivery',
+        );
+        final first =
+            priority
+                .where((o) => offerRestriction(context, o) == null)
+                .firstOrNull ??
+            priority.firstOrNull ??
+            offers.first;
+        final rest = offers.where((o) => o.key != first.key);
+        final second =
+            rest.where((o) => o.kind == 'delivery').firstOrNull ??
+            rest.where((o) => o.kind == 'order').firstOrNull ??
+            rest.firstOrNull;
+        final shown = [first, if (second != null) second];
+        final tiles = [
+          for (final offer in shown)
+            _folioCard(
+              context,
+              offer,
+              layout: layout,
+              first: offer.key == first.key,
+            ),
+        ];
+        return Padding(
+          padding: EdgeInsets.only(top: layout.sectionGap),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: TextStyle(
+                        color: _navy,
+                        fontSize: layout.sectionTitle,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                ),
-                if (onShowAll != null)
-                  Flexible(
-                    child: Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: TextButton(
-                        onPressed: onShowAll,
-                        child: Text(
-                          offerText(
-                            context,
-                            'عرض الكل (${_count(context, offers.length)})',
-                            'View all (${offers.length})',
+                  if (onShowAll != null)
+                    Flexible(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: TextButton(
+                          onPressed: onShowAll,
+                          child: Text(
+                            offerText(
+                              context,
+                              'عرض الكل (${_count(context, offers.length)})',
+                              'View all (${offers.length})',
+                            ),
+                            textAlign: TextAlign.end,
                           ),
-                          textAlign: TextAlign.end,
                         ),
                       ),
                     ),
-                  ),
-              ],
-            ),
-            if (width >= 600)
-              Row(
-                children: [
-                  for (var i = 0; i < tiles.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 13),
-                    Expanded(child: tiles[i]),
-                  ],
                 ],
-              )
-            else
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
+              ),
+              if (layout.tablet)
+                Row(
                   children: [
                     for (var i = 0; i < tiles.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 11),
-                      SizedBox(
-                        width: (width - gutter * 2).clamp(0.0, 306.0) * .88,
-                        child: tiles[i],
-                      ),
+                      if (i > 0) const SizedBox(width: 13),
+                      Expanded(child: tiles[i]),
                     ],
                   ],
+                )
+              else
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < tiles.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 11),
+                        SizedBox(
+                          width: width.clamp(0.0, 306.0) * .88,
+                          child: tiles[i],
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-              ),
-            const SizedBox(height: 13),
-            const Divider(height: 1, color: Color(0xFFE8EDF0)),
-          ],
-        ),
-      );
-    },
+              const SizedBox(height: 13),
+              const Divider(height: 1, color: Color(0xFFE8EDF0)),
+            ],
+          ),
+        );
+      },
+    ),
   );
 
   Widget _folioCard(
     BuildContext context,
     StoreOffer offer, {
     required bool first,
+    required RestaurantLayout layout,
   }) {
     final conditions = offerConditions(context, offer);
     final restriction = offerRestriction(context, offer);
@@ -847,18 +847,22 @@ class RestaurantOfferFolio extends StatelessWidget {
                     : null,
           ),
           child: Container(
-            constraints: const BoxConstraints(minHeight: 68),
-            padding: const EdgeInsets.all(10),
+            constraints: BoxConstraints(minHeight: layout.tablet ? 78 : 68),
+            padding: EdgeInsets.all(layout.tablet ? 13 : 10),
             child: Row(
               children: [
                 Container(
-                  width: 31,
-                  height: 31,
+                  width: layout.icon + 11,
+                  height: layout.icon + 11,
                   decoration: BoxDecoration(
                     color: const Color(0xFFF4F6F8),
                     borderRadius: BorderRadius.circular(7),
                   ),
-                  child: Icon(_offerIcon(offer), color: _blue, size: 17),
+                  child: Icon(
+                    _offerIcon(offer),
+                    color: _blue,
+                    size: layout.icon - 3,
+                  ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -868,18 +872,18 @@ class RestaurantOfferFolio extends StatelessWidget {
                     children: [
                       Text(
                         offerHeadline(context, offer),
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: _navy,
-                          fontSize: 15,
+                          fontSize: layout.body,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       Text(
                         restriction ??
                             (conditions.isEmpty ? offer.title : conditions),
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: _muted,
-                          fontSize: 12.5,
+                          fontSize: layout.secondary,
                           height: 1.4,
                         ),
                       ),

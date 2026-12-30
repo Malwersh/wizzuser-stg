@@ -1,3 +1,4 @@
+import 'restaurant_layout.dart';
 import '../services/restaurant_availability_service.dart';
 import '../utils/currency_format.dart';
 import 'package:intl/intl.dart' show NumberFormat;
@@ -29,13 +30,14 @@ class RestaurantHeroDetails extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
+    final layout = RestaurantLayout.of(context);
     final ink = overImage ? Colors.white : const Color(0xFF00296B);
     final muted = overImage ? Colors.white70 : const Color(0xFF647184);
     final rating = ratingOverride ?? store.ratingLabel;
     final reviews = reviewsOverride ?? store.reviews;
     final address = addressOverride ?? store.address;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+      padding: EdgeInsets.only(top: 4, bottom: layout.sectionGap),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -43,8 +45,8 @@ class RestaurantHeroDetails extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 58,
-                height: 58,
+                width: layout.logo,
+                height: layout.logo,
                 decoration: BoxDecoration(
                   color: const Color(0xFFF3F5F8),
                   borderRadius: BorderRadius.circular(16),
@@ -69,7 +71,7 @@ class RestaurantHeroDetails extends StatelessWidget {
                     Text(
                       store.name,
                       style: TextStyle(
-                        fontSize: 26,
+                        fontSize: layout.storeTitle,
                         fontWeight: FontWeight.w800,
                         height: 1.25,
                         color: ink,
@@ -79,7 +81,10 @@ class RestaurantHeroDetails extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         store.categoryLabelAr!,
-                        style: TextStyle(fontSize: 13, color: muted),
+                        style: TextStyle(
+                          fontSize: layout.secondary + 1,
+                          color: muted,
+                        ),
                       ),
                     ],
                   ],
@@ -88,7 +93,11 @@ class RestaurantHeroDetails extends StatelessWidget {
               IconButton(
                 onPressed: onDetails,
                 tooltip: 'معلومات المطعم',
-                icon: Icon(Icons.info_outline_rounded, color: ink, size: 23),
+                icon: Icon(
+                  Icons.info_outline_rounded,
+                  color: ink,
+                  size: layout.icon + 2,
+                ),
               ),
             ],
           ),
@@ -101,11 +110,11 @@ class RestaurantHeroDetails extends StatelessWidget {
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Icon(Icons.star_rounded, color: ink, size: 18),
+                    Icon(Icons.star_rounded, color: ink, size: layout.icon - 2),
                     Text(
                       arabicNumericLabel(rating),
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: layout.body,
                         fontWeight: FontWeight.w700,
                         color: ink,
                       ),
@@ -113,7 +122,7 @@ class RestaurantHeroDetails extends StatelessWidget {
                     if (int.tryParse(reviews) != null && int.parse(reviews) > 0)
                       Text(
                         '(${arabicNumericLabel(reviews)} تقييم)',
-                        style: TextStyle(fontSize: 12, color: muted),
+                        style: TextStyle(fontSize: layout.secondary),
                       ),
                   ],
                 ),
@@ -137,9 +146,9 @@ class RestaurantHeroDetails extends StatelessWidget {
                   ),
                   child: Text(
                     status.label,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: Colors.white,
-                      fontSize: 11,
+                      fontSize: layout.secondary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -155,12 +164,16 @@ class RestaurantHeroDetails extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.location_on_outlined, size: 16, color: muted),
+                    Icon(
+                      Icons.location_on_outlined,
+                      size: layout.icon - 4,
+                      color: muted,
+                    ),
                     const SizedBox(width: 5),
                     Expanded(
                       child: Text(
                         address,
-                        style: TextStyle(fontSize: 12, color: muted),
+                        style: TextStyle(fontSize: layout.secondary),
                       ),
                     ),
                   ],
@@ -171,7 +184,7 @@ class RestaurantHeroDetails extends StatelessWidget {
             padding: const EdgeInsets.only(top: 4),
             child: Row(
               children: [
-                Icon(Icons.route_outlined, size: 16, color: muted),
+                Icon(Icons.route_outlined, size: layout.icon - 4, color: muted),
                 const SizedBox(width: 5),
                 Flexible(
                   child: StorefrontValue(
@@ -179,7 +192,7 @@ class RestaurantHeroDetails extends StatelessWidget {
                     field: StorefrontField.distance,
                     items: const [],
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: layout.body,
                       color: ink,
                       fontWeight: FontWeight.w600,
                     ),
@@ -207,60 +220,75 @@ class RestaurantSummaryCard extends StatelessWidget {
     this.reviewsOverride,
   });
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: 10),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: const Color(0xFFE6E9EE)),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 13),
-      child: IntrinsicHeight(
-        child: Row(
-          children: [
-            Expanded(
-              child: _metric(
-                'رسوم التوصيل',
-                StorefrontField.fee,
-                Icons.delivery_dining_rounded,
+  Widget build(BuildContext context) {
+    final layout = RestaurantLayout.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE6E9EE)),
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: layout.tablet ? 17 : 13),
+        child: IntrinsicHeight(
+          child: Row(
+            children: [
+              Expanded(
+                child: _metric(
+                  layout,
+                  'رسوم التوصيل',
+                  StorefrontField.fee,
+                  Icons.delivery_dining_rounded,
+                ),
               ),
-            ),
-            const VerticalDivider(
-              width: 1,
-              thickness: 1,
-              color: Color(0xFFE6E9EE),
-            ),
-            Expanded(
-              child: StorefrontMinimum(branchId: store.id, metricLayout: true),
-            ),
-            const VerticalDivider(
-              width: 1,
-              thickness: 1,
-              color: Color(0xFFE6E9EE),
-            ),
-            Expanded(
-              child: _metric(
-                'وقت التحضير',
-                StorefrontField.preparation,
-                Icons.restaurant_outlined,
+              const VerticalDivider(
+                width: 1,
+                thickness: 1,
+                color: Color(0xFFE6E9EE),
               ),
-            ),
-          ],
+              Expanded(
+                child: StorefrontMinimum(
+                  branchId: store.id,
+                  metricLayout: true,
+                  metricSize: layout.metricValue,
+                  metricLabelSize: layout.secondary,
+                ),
+              ),
+              const VerticalDivider(
+                width: 1,
+                thickness: 1,
+                color: Color(0xFFE6E9EE),
+              ),
+              Expanded(
+                child: _metric(
+                  layout,
+                  'وقت التحضير',
+                  StorefrontField.preparation,
+                  Icons.restaurant_outlined,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
-  Widget _metric(String title, StorefrontField field, IconData icon) => Column(
+  Widget _metric(
+    RestaurantLayout layout,
+    String title,
+    StorefrontField field,
+    IconData icon,
+  ) => Column(
     mainAxisAlignment: MainAxisAlignment.center,
     children: [
       StorefrontValue(
         branchId: store.id,
         field: field,
         initialPreparationMinutes: store.averagePreparationMinutes,
-        style: const TextStyle(
-          fontSize: 18,
+        style: TextStyle(
+          fontSize: layout.metricValue,
           fontWeight: FontWeight.w700,
           color: Color(0xFF00296B),
         ),
@@ -269,13 +297,20 @@ class RestaurantSummaryCard extends StatelessWidget {
       Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, size: 15, color: const Color(0xFF647184)),
+          Icon(
+            icon,
+            size: layout.secondary + 3,
+            color: const Color(0xFF647184),
+          ),
           const SizedBox(width: 5),
           Flexible(
             child: Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: Color(0xFF647184)),
+              style: TextStyle(
+                fontSize: layout.secondary,
+                color: Color(0xFF647184),
+              ),
             ),
           ),
         ],
@@ -523,34 +558,6 @@ class RestaurantProductCard extends StatelessWidget {
   );
 }
 
-/// Shared content edges for the menu search, category bar and dish sections.
-class RestaurantMenuFrame extends StatelessWidget {
-  const RestaurantMenuFrame({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final gutter = switch (constraints.maxWidth) {
-        < 360 => 13.0,
-        < 600 => 18.0,
-        < 1024 => 24.0,
-        _ => 36.0,
-      };
-      return Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1250),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: gutter),
-            child: child,
-          ),
-        ),
-      );
-    },
-  );
-}
-
 /// Keep dishes in aligned rows, including when one card wraps onto more lines.
 class RestaurantMenuRows extends StatelessWidget {
   const RestaurantMenuRows({
@@ -566,17 +573,16 @@ class RestaurantMenuRows extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final width = constraints.maxWidth;
-      final columns = switch (width) {
-        < 552 => 1,
-        < 1120 => 2,
-        _ => 3,
-      };
-      if (columns > 1 && itemCount == 1) {
+      final columns = RestaurantLayout.menuColumns(width);
+      if (width >= 552 && itemCount == 1) {
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 14),
           child: Align(
             alignment: AlignmentDirectional.centerStart,
-            child: SizedBox(width: 320, child: itemBuilder(context, 0)),
+            child: SizedBox(
+              width: RestaurantLayout.singleDishWidth(width),
+              child: itemBuilder(context, 0),
+            ),
           ),
         );
       }
