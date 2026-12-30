@@ -765,6 +765,13 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
     }
     final discounted = {...productOffers.keys, ...eligiblePrices.keys};
     final offerFilter = _menuOffersOnly && discounted.isNotEmpty;
+    final visibleCategories = _categoryProducts.entries
+        .where(
+          (entry) =>
+              !offerFilter ||
+              entry.value.any((product) => discounted.contains(product.id)),
+        )
+        .toList(growable: false);
     Widget? offerBadge(ProductModel product) =>
         _menuOfferBadge(product, productOffers[product.id] ?? const []);
     for (final section in _storeSections()) {
@@ -778,49 +785,51 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
         if (section.source == 'menu' || section.source == 'search') {
           output.add(
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 16, 4),
-                child: Semantics(
-                  button: true,
-                  label: 'ابحث في قائمة ${widget.store.name}',
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFF2F5FA), Color(0xFFE6EDF7)],
-                        begin: Alignment.centerRight,
-                        end: Alignment.centerLeft,
-                      ),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: _showSearchDialog,
+              child: RestaurantMenuFrame(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 20, bottom: 4),
+                  child: Semantics(
+                    button: true,
+                    label: 'ابحث في قائمة ${widget.store.name}',
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFFF2F5FA), Color(0xFFE6EDF7)],
+                          begin: Alignment.centerRight,
+                          end: Alignment.centerLeft,
+                        ),
                         borderRadius: BorderRadius.circular(18),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 15,
-                          ),
-                          child: Row(
-                            textDirection: TextDirection.rtl,
-                            children: [
-                              const Icon(
-                                Icons.search,
-                                color: Color(0xFF00296B),
-                                size: 24,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: RotatingSearchHint(
-                                  hints: [
-                                    'ابحث في قائمة ${widget.store.name}',
-                                    'ابحث عن وجبتك المفضلة',
-                                    'ماذا تشتهي من القائمة؟',
-                                  ],
+                      ),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: _showSearchDialog,
+                          borderRadius: BorderRadius.circular(18),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 15,
+                            ),
+                            child: Row(
+                              textDirection: TextDirection.rtl,
+                              children: [
+                                const Icon(
+                                  Icons.search,
+                                  color: Color(0xFF00296B),
+                                  size: 24,
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: RotatingSearchHint(
+                                    hints: [
+                                      'ابحث في قائمة ${widget.store.name}',
+                                      'ابحث عن وجبتك المفضلة',
+                                      'ماذا تشتهي من القائمة؟',
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -872,26 +881,23 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
                         ],
                       ),
                     ),
-                  for (final entry in _categoryProducts.entries)
-                    if (!offerFilter ||
-                        entry.value.any(
-                          (product) => discounted.contains(product.id),
-                        ))
-                      _buildIntegratedSection(
-                        entry.key,
-                        offerFilter
-                            ? entry.value
-                                .where(
-                                  (product) => discounted.contains(product.id),
-                                )
-                                .toList()
-                            : entry.value,
-                        (product) => _menuOfferBadge(
-                          product,
-                          productOffers[product.id] ?? const [],
-                          inline: true,
-                        ),
+                  for (final (index, entry) in visibleCategories.indexed)
+                    _buildIntegratedSection(
+                      entry.key,
+                      offerFilter
+                          ? entry.value
+                              .where(
+                                (product) => discounted.contains(product.id),
+                              )
+                              .toList()
+                          : entry.value,
+                      (product) => _menuOfferBadge(
+                        product,
+                        productOffers[product.id] ?? const [],
+                        inline: true,
                       ),
+                      showDivider: index > 0,
+                    ),
                 ],
               ),
             ),
@@ -1522,112 +1528,114 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
         height: headerHeight,
         child: Container(
           color: Colors.white,
-          child: Column(
-            children: [
-              // تبويبات الفئات
-              if (_tabController != null)
-                Expanded(
-                  child: Material(
-                    color: Colors.white,
-                    child: Row(
-                      children: [
-                        if (offerCount > 0)
-                          Flexible(
-                            child: TextButton(
-                              style: TextButton.styleFrom(
-                                foregroundColor: const Color(0xFF235C86),
-                                backgroundColor:
-                                    offerFilter
-                                        ? const Color(0xFFFFF2BF)
-                                        : Colors.transparent,
-                              ),
-                              onPressed:
-                                  () => setState(
-                                    () => _menuOffersOnly = !offerFilter,
-                                  ),
-                              child: Text(
-                                offerText(
-                                  context,
-                                  'عروض الأصناف (${formatArabicNumber(offerCount)})',
-                                  'Item offers ($offerCount)',
+          child: RestaurantMenuFrame(
+            child: Column(
+              children: [
+                // تبويبات الفئات
+                if (_tabController != null)
+                  Expanded(
+                    child: Material(
+                      color: Colors.white,
+                      child: Row(
+                        children: [
+                          if (offerCount > 0)
+                            Flexible(
+                              child: TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: const Color(0xFF235C86),
+                                  backgroundColor:
+                                      offerFilter
+                                          ? const Color(0xFFFFF2BF)
+                                          : Colors.transparent,
                                 ),
-                                textAlign: TextAlign.center,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
+                                onPressed:
+                                    () => setState(
+                                      () => _menuOffersOnly = !offerFilter,
+                                    ),
+                                child: Text(
+                                  offerText(
+                                    context,
+                                    'عروض الأصناف (${formatArabicNumber(offerCount)})',
+                                    'Item offers ($offerCount)',
+                                  ),
+                                  textAlign: TextAlign.center,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ),
-                          ),
-                        Expanded(
-                          child: TabBar(
-                            controller: _tabController,
-                            isScrollable: true,
-                            labelColor: AppColors.secondary,
-                            unselectedLabelColor: Colors.black87,
-                            dividerColor: Colors.transparent,
-                            indicatorSize: TabBarIndicatorSize.tab,
-                            indicator: const UnderlineTabIndicator(
-                              borderSide: BorderSide(
-                                color: AppColors.secondary,
-                                width: 3,
+                          Expanded(
+                            child: TabBar(
+                              controller: _tabController,
+                              isScrollable: true,
+                              labelColor: AppColors.secondary,
+                              unselectedLabelColor: Colors.black87,
+                              dividerColor: Colors.transparent,
+                              indicatorSize: TabBarIndicatorSize.tab,
+                              indicator: const UnderlineTabIndicator(
+                                borderSide: BorderSide(
+                                  color: AppColors.secondary,
+                                  width: 3,
+                                ),
+                                insets: EdgeInsets.symmetric(horizontal: 12),
                               ),
-                              insets: EdgeInsets.symmetric(horizontal: 12),
-                            ),
-                            indicatorPadding: EdgeInsets.zero,
-                            labelStyle: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                            ),
-                            unselectedLabelStyle: const TextStyle(
-                              fontWeight: FontWeight.normal,
-                              fontSize: 14,
-                            ),
-                            tabAlignment: TabAlignment.start,
-                            labelPadding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                            ),
-                            tabs:
-                                _categoryProducts.keys
-                                    .map(
-                                      (category) => Tab(
-                                        child: Text(
-                                          _displayCategoryTitle(
-                                            category,
-                                            maxChars: 22,
+                              indicatorPadding: EdgeInsets.zero,
+                              labelStyle: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                              ),
+                              unselectedLabelStyle: const TextStyle(
+                                fontWeight: FontWeight.normal,
+                                fontSize: 14,
+                              ),
+                              tabAlignment: TabAlignment.start,
+                              labelPadding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              tabs:
+                                  _categoryProducts.keys
+                                      .map(
+                                        (category) => Tab(
+                                          child: Text(
+                                            _displayCategoryTitle(
+                                              category,
+                                              maxChars: 22,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            textAlign: TextAlign.center,
                                           ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          textAlign: TextAlign.center,
                                         ),
-                                      ),
-                                    )
-                                    .toList(),
-                            onTap: (index) {
-                              final category = _categoryProducts.keys.elementAt(
-                                index,
-                              );
-                              if (offerFilter &&
-                                  _keys[category]?.currentContext == null) {
-                                setState(() => _menuOffersOnly = false);
-                                WidgetsBinding.instance.addPostFrameCallback((
-                                  _,
-                                ) {
-                                  if (mounted) _scrollToMenuCategory(category);
-                                });
-                              } else {
-                                _scrollToMenuCategory(category);
-                              }
-                              HapticFeedback.lightImpact();
-                            },
+                                      )
+                                      .toList(),
+                              onTap: (index) {
+                                final category = _categoryProducts.keys
+                                    .elementAt(index);
+                                if (offerFilter &&
+                                    _keys[category]?.currentContext == null) {
+                                  setState(() => _menuOffersOnly = false);
+                                  WidgetsBinding.instance.addPostFrameCallback((
+                                    _,
+                                  ) {
+                                    if (mounted)
+                                      _scrollToMenuCategory(category);
+                                  });
+                                } else {
+                                  _scrollToMenuCategory(category);
+                                }
+                                HapticFeedback.lightImpact();
+                              },
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
 
-              // خط فاصل عند اللصق
-              const Divider(height: 1, color: Color(0xffe5e5e5)),
-            ],
+                // خط فاصل عند اللصق
+                const Divider(height: 1, color: Color(0xffe5e5e5)),
+              ],
+            ),
           ),
         ),
       ),
@@ -1919,146 +1927,109 @@ class _StoreDetailScreenState extends State<StoreDetailScreen>
   Widget _buildIntegratedSection(
     String title,
     List<ProductModel> products,
-    Widget? Function(ProductModel) offerBadge,
-  ) {
+    Widget? Function(ProductModel) offerBadge, {
+    required bool showDivider,
+  }) {
     final appState = context.watch<AppStateProvider>();
     final ordersOpen = _canRestaurantAcceptOrders();
     final arabic = Localizations.localeOf(context).languageCode == 'ar';
-    final firstSection = _categoryProducts.keys.first == title;
-    return LayoutBuilder(
+    return RestaurantMenuFrame(
       key: _keys[title],
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final gutter = switch (width) {
-          < 360 => 13.0,
-          < 600 => 18.0,
-          < 1024 => 26.0,
-          < 1280 => 34.0,
-          _ => 40.0,
-        };
-        const columnGap = 24.0;
-        final contentWidth = width - 2 * gutter;
-        final columns = switch (contentWidth) {
-          < 650 => 1,
-          < 1250 => 2,
-          _ => 3,
-        };
-        final itemWidth = (contentWidth - (columns - 1) * columnGap) / columns;
-        final lastRowStart = ((products.length - 1) ~/ columns) * columns;
-        final rowPadding = contentWidth < 460 ? 10.0 : 13.0;
-        return Padding(
-          padding: EdgeInsets.fromLTRB(gutter, firstSection ? 0 : 9, gutter, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (!firstSection)
-                const Divider(height: 1, color: Color(0xFFDCE3E8)),
-              Padding(
-                padding: const EdgeInsets.only(top: 17, bottom: 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        title.trim(),
-                        style: TextStyle(
-                          fontSize:
-                              contentWidth >= 900
-                                  ? 24
-                                  : contentWidth >= 460
-                                  ? 23
-                                  : 21,
-                          height: 1.45,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF132C45),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 9),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEEF2F5),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
-                        ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final contentWidth = constraints.maxWidth;
+          return Padding(
+            padding: EdgeInsets.only(top: showDivider ? 9 : 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (showDivider)
+                  const Divider(height: 1, color: Color(0xFFDCE3E8)),
+                Padding(
+                  padding: const EdgeInsets.only(top: 17, bottom: 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Flexible(
                         child: Text(
-                          arabic
-                              ? formatArabicNumber(products.length)
-                              : '${products.length}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            height: 1.4,
-                            color: Color(0xFF687B8A),
+                          title.trim(),
+                          style: TextStyle(
+                            fontSize:
+                                contentWidth >= 900
+                                    ? 24
+                                    : contentWidth >= 460
+                                    ? 23
+                                    : 21,
+                            height: 1.45,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF132C45),
                           ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              Wrap(
-                spacing: columnGap,
-                children: [
-                  for (final (index, product) in products.indexed)
-                    Builder(
-                      builder: (context) {
-                        final availability = _getDishAvailability(product);
-                        final lines =
-                            appState.cart.items
-                                .where(
-                                  (line) =>
-                                      line.storeId == widget.store.id &&
-                                      line.dish.id == product.id,
-                                )
-                                .take(2)
-                                .toList();
-                        final line = lines.length == 1 ? lines.single : null;
-                        return Container(
-                          width: itemWidth,
-                          padding: EdgeInsets.symmetric(vertical: rowPadding),
-                          decoration:
-                              index < lastRowStart
-                                  ? const BoxDecoration(
-                                    border: Border(
-                                      bottom: BorderSide(
-                                        color: Color(0xFFEDF0F2),
-                                      ),
-                                    ),
-                                  )
-                                  : null,
-                          child: RestaurantMenuTile(
-                            product: product,
-                            offerBadge: offerBadge(product),
-                            detailsFirst: true,
-                            menuContentWidth: contentWidth,
-                            showOfferCondition: true,
-                            available: availability.isAvailable && ordersOpen,
-                            unavailableReason: availability.reasonText,
-                            quantity: line?.quantity ?? 0,
-                            onRemove:
-                                line == null
-                                    ? null
-                                    : () => appState.changeCartLineQuantity(
-                                      line,
-                                      -1,
-                                    ),
-                            onDetails: () => _openMenuProduct(product),
-                            onAdd: () => _addToCart(product),
+                      const SizedBox(width: 9),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEEF2F5),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
                           ),
-                        );
-                      },
-                    ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
+                          child: Text(
+                            arabic
+                                ? formatArabicNumber(products.length)
+                                : '${products.length}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              height: 1.4,
+                              color: Color(0xFF687B8A),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                RestaurantMenuRows(
+                  itemCount: products.length,
+                  itemBuilder: (context, index) {
+                    final product = products[index];
+                    final availability = _getDishAvailability(product);
+                    final lines =
+                        appState.cart.items
+                            .where(
+                              (line) =>
+                                  line.storeId == widget.store.id &&
+                                  line.dish.id == product.id,
+                            )
+                            .take(2)
+                            .toList();
+                    final line = lines.length == 1 ? lines.single : null;
+                    return RestaurantMenuTile(
+                      product: product,
+                      offerBadge: offerBadge(product),
+                      detailsFirst: true,
+                      showOfferCondition: true,
+                      available: availability.isAvailable && ordersOpen,
+                      unavailableReason: availability.reasonText,
+                      quantity: line?.quantity ?? 0,
+                      onRemove:
+                          line == null
+                              ? null
+                              : () => appState.changeCartLineQuantity(line, -1),
+                      onDetails: () => _openMenuProduct(product),
+                      onAdd: () => _addToCart(product),
+                    );
+                  },
+                ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 

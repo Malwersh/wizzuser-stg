@@ -92,4 +92,56 @@ void main() {
     await tester.tap(find.byIcon(Icons.remove_rounded));
     expect((opened, offers, added, removed), (1, 1, 1, 1));
   });
+
+  testWidgets('Menu rows align and reflow using the available pane width', (
+    tester,
+  ) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final tiles = List.generate(4, (index) => ValueKey('dish-$index'));
+    for (final direction in TextDirection.values) {
+      for (final (width, columns) in [
+        (320.0, 1),
+        (390.0, 1),
+        (430.0, 1),
+        (600.0, 2),
+        (768.0, 2),
+        (820.0, 2),
+        (1024.0, 2),
+        (1366.0, 3),
+        (1440.0, 3),
+      ]) {
+        await tester.binding.setSurfaceSize(Size(width, 850));
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: direction,
+            child: RestaurantMenuFrame(
+              child: RestaurantMenuRows(
+                itemCount: tiles.length,
+                itemBuilder:
+                    (context, index) => SizedBox(
+                      key: tiles[index],
+                      height: index == 0 ? 92 : 48,
+                    ),
+              ),
+            ),
+          ),
+        );
+        final boxes =
+            tiles.map((key) => tester.getRect(find.byKey(key))).toList();
+        expect(boxes.first.width, greaterThanOrEqualTo(265));
+        expect(boxes.first.width, lessThan(510));
+        for (var index = 1; index < columns; index++) {
+          expect(boxes[index].top, boxes.first.top);
+          if (direction == TextDirection.rtl) {
+            expect(boxes[index].right, lessThan(boxes[index - 1].left));
+          } else {
+            expect(boxes[index].left, greaterThan(boxes[index - 1].right));
+          }
+        }
+        expect(boxes[columns].top, greaterThan(boxes.first.bottom));
+        expect(boxes[columns].left, boxes.first.left);
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
 }

@@ -523,6 +523,83 @@ class RestaurantProductCard extends StatelessWidget {
   );
 }
 
+/// Shared content edges for the menu search, category bar and dish sections.
+class RestaurantMenuFrame extends StatelessWidget {
+  const RestaurantMenuFrame({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final gutter = switch (constraints.maxWidth) {
+        < 360 => 13.0,
+        < 600 => 18.0,
+        < 1024 => 24.0,
+        _ => 36.0,
+      };
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1250),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: gutter),
+            child: child,
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// Keep dishes in aligned rows, including when one card wraps onto more lines.
+class RestaurantMenuRows extends StatelessWidget {
+  const RestaurantMenuRows({
+    super.key,
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      final columns = switch (width) {
+        < 552 => 1,
+        < 1120 => 2,
+        _ => 3,
+      };
+      final gap = columns == 3 ? 26.0 : 22.0;
+      return Column(
+        children: [
+          for (var start = 0; start < itemCount; start += columns) ...[
+            if (start > 0) const Divider(height: 1, color: Color(0xFFEDF0F2)),
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: width < 552 ? 10 : 14),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var column = 0; column < columns; column++) ...[
+                    if (column > 0) SizedBox(width: gap),
+                    Expanded(
+                      child:
+                          start + column < itemCount
+                              ? itemBuilder(context, start + column)
+                              : const SizedBox.shrink(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
+      );
+    },
+  );
+}
+
 class RestaurantMenuTile extends StatelessWidget {
   final ProductModel product;
   final Widget? offerBadge;
@@ -536,7 +613,6 @@ class RestaurantMenuTile extends StatelessWidget {
   final VoidCallback onAdd;
   final VoidCallback? onRemove;
   final int quantity;
-  final double? menuContentWidth;
 
   const RestaurantMenuTile({
     super.key,
@@ -550,7 +626,6 @@ class RestaurantMenuTile extends StatelessWidget {
     this.unavailableReason,
     this.isBestseller = false,
     this.detailsFirst = false,
-    this.menuContentWidth,
     this.quantity = 0,
     this.onRemove,
     this.showOfferCondition = false,
@@ -560,9 +635,8 @@ class RestaurantMenuTile extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final width = constraints.maxWidth;
-      final contentWidth = menuContentWidth ?? width;
-      final compact = contentWidth <= 300;
-      final relaxed = contentWidth >= 460;
+      final compact = width <= 300;
+      final relaxed = width >= 460;
       final menuNameSize =
           compact
               ? 19.0
@@ -573,7 +647,9 @@ class RestaurantMenuTile extends StatelessWidget {
       final menuPriceSize = compact ? 16.0 : 18.0;
       final imageWidth =
           detailsFirst
-              ? (width * .40).clamp(0.0, relaxed ? 152.0 : 134.0)
+              ? (width * .42)
+                  .clamp(0.0, relaxed ? 154.0 : 142.0)
+                  .roundToDouble()
               : width >= 330
               ? 165.0
               : width * .47;
