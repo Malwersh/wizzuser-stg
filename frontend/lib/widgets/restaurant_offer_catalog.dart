@@ -751,42 +751,44 @@ class RestaurantOfferFolio extends StatelessWidget {
               first: offer.key == first.key,
             ),
         ];
+        final titleLabel = Text(
+          title,
+          style: TextStyle(
+            color: _navy,
+            fontSize: layout.sectionTitle,
+            fontWeight: FontWeight.w700,
+          ),
+        );
+        final showAll =
+            onShowAll == null
+                ? null
+                : TextButton(
+                  onPressed: onShowAll,
+                  child: Text(
+                    offerText(
+                      context,
+                      'عرض الكل (${_count(context, offers.length)})',
+                      'View all (${offers.length})',
+                    ),
+                  ),
+                );
+        final headerNeedsRoom =
+            width <
+            MediaQuery.textScalerOf(context).scale(layout.sectionTitle) * 11;
         return Padding(
           padding: EdgeInsets.only(top: layout.sectionGap),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: TextStyle(
-                        color: _navy,
-                        fontSize: layout.sectionTitle,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  if (onShowAll != null)
-                    Flexible(
-                      child: Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: TextButton(
-                          onPressed: onShowAll,
-                          child: Text(
-                            offerText(
-                              context,
-                              'عرض الكل (${_count(context, offers.length)})',
-                              'View all (${offers.length})',
-                            ),
-                            textAlign: TextAlign.end,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+              if (showAll == null)
+                titleLabel
+              else if (headerNeedsRoom)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [titleLabel, showAll],
+                )
+              else
+                Row(children: [Expanded(child: titleLabel), showAll]),
               if (layout.tablet)
                 Row(
                   children: [
