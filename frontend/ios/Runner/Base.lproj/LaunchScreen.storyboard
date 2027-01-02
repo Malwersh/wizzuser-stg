@@ -18,7 +18,7 @@
                         <subviews>
                             <imageView userInteractionEnabled="NO" contentMode="scaleAspectFit" image="WizzSplashV12" translatesAutoresizingMaskIntoConstraints="NO" id="wizz-v12-logo"/>
                         </subviews>
-                        <color key="backgroundColor" red="0.9921568627" green="0.7725490196" blue="0" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                        <color key="backgroundColor" red="0.031372549" green="0.1843137255" blue="0.3450980392" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                         <constraints>
                             <constraint firstItem="wizz-v12-logo" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="v12-center-x"/>
                             <constraint firstItem="wizz-v12-logo" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" multiplier="0.96" id="v12-center-y"/>
