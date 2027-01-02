@@ -15,7 +15,8 @@ class WizzSplashMotion extends StatefulWidget {
     this.showLoading = true,
     this.assetDirectory = 'assets/wizz_splash_v12',
   });
-  static const background = Color(0xFF082F58);
+  static const background = Color(0xFFFDC500);
+  static const foreground = Color(0xFF00296B);
 
   final String loadingLabel;
 
@@ -247,12 +248,14 @@ class _WizzSplashMotionState extends State<WizzSplashMotion>
       child: Image.asset(
         '${widget.assetDirectory}/assets/logo.png',
         fit: BoxFit.contain,
+        color: WizzSplashMotion.foreground,
+        colorBlendMode: BlendMode.srcIn,
         errorBuilder:
             (_, __, ___) => const Text(
               'Wizz',
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: Color(0xFFFFFFFF),
+                color: WizzSplashMotion.foreground,
                 fontSize: 30,
                 fontWeight: FontWeight.bold,
               ),
@@ -319,7 +322,7 @@ class _WizzSplashMotionState extends State<WizzSplashMotion>
                                 style: const TextStyle(
                                   fontSize: 14,
                                   height: 1.4,
-                                  color: Color(0xFFFFFFFF),
+                                  color: WizzSplashMotion.foreground,
                                 ),
                               ),
                               const SizedBox(height: 12),
@@ -329,10 +332,10 @@ class _WizzSplashMotionState extends State<WizzSplashMotion>
                                   child: LinearProgressIndicator(
                                     value: realProgress,
                                     minHeight: 4,
-                                    backgroundColor: const Color(0xFF325375),
+                                    backgroundColor: const Color(0x3300296B),
                                     valueColor:
                                         const AlwaysStoppedAnimation<Color>(
-                                          Color(0xFFFFFFFF),
+                                          WizzSplashMotion.foreground,
                                         ),
                                   ),
                                 ),
@@ -356,8 +359,33 @@ class _WizzPainter extends CustomPainter {
   final Animation<double> clock;
   final List<dynamic> frames;
   final Map<String, ui.Image> images;
+  // Map the white faces to brand navy and preserve visible differences
+  // between the shaded panels and the details on the products.
   static final ui.Paint _paint =
-      ui.Paint()..filterQuality = FilterQuality.medium;
+      ui.Paint()
+        ..filterQuality = FilterQuality.medium
+        ..colorFilter = const ColorFilter.matrix([
+          -.32,
+          0,
+          0,
+          0,
+          81.6,
+          0,
+          -.29,
+          0,
+          0,
+          114.95,
+          0,
+          0,
+          -.18,
+          0,
+          152.9,
+          0,
+          0,
+          0,
+          1,
+          0,
+        ]);
 
   @override
   void paint(Canvas canvas, Size size) {
