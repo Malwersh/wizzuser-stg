@@ -1,3 +1,4 @@
+import 'discovery/home_responsive.dart';
 import 'merchant_offer_badge.dart';
 import '../utils/currency_format.dart';
 import 'storefront_value.dart';
@@ -780,7 +781,7 @@ class _EnhancedRestaurantCardState extends State<EnhancedRestaurantCard> {
                   ),
                   icon: Icon(
                     saved ? Icons.favorite : Icons.favorite_border,
-                    size: 21,
+                    size: HomeResponsive.size(context, 21, 24, 26),
                   ),
                   onPressed: () async {
                     HapticFeedback.lightImpact();
@@ -804,7 +805,13 @@ class _EnhancedRestaurantCardState extends State<EnhancedRestaurantCard> {
         metadata: Wrap(
           spacing: 8,
           children: [
-            if (category != null) Text(category, style: _cardContextStyle),
+            if (category != null)
+              Text(
+                category,
+                style: _cardContextStyle.copyWith(
+                  fontSize: HomeResponsive.size(context, 14, 15, 16),
+                ),
+              ),
             MerchantOfferBadge(branchId: widget.store.id),
           ],
         ),

@@ -1,3 +1,4 @@
+import 'discovery/home_responsive.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 
@@ -123,7 +124,10 @@ class _RotatingSearchHintState extends State<RotatingSearchHint>
           textAlign: TextAlign.right,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 13, color: Color(0xFF647184)),
+          style: TextStyle(
+            fontSize: HomeResponsive.size(context, 13, 16, 17),
+            color: const Color(0xFF647184),
+          ),
         ),
       ),
     );

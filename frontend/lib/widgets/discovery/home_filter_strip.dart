@@ -1,3 +1,4 @@
+import 'home_responsive.dart';
 import 'package:flutter/material.dart';
 import '../../constants/app_colors.dart';
 import '../../models/home_filters.dart';
@@ -14,7 +15,9 @@ class HomeFilterStrip extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: 48,
+    height:
+        HomeResponsive.size(context, 48, 58, 64) +
+        (MediaQuery.textScalerOf(context).scale(16) - 16).clamp(0, 32),
     child: ListView.separated(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -26,17 +29,18 @@ class HomeFilterStrip extends StatelessWidget {
           button: true,
           selected: active,
           child: Material(
-            animationDuration:
-                MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 180),
+            animationDuration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
             color: active ? AppColors.secondaryDark : const Color(0xFFF1F2F4),
             borderRadius: BorderRadius.circular(22),
             child: InkWell(
               borderRadius: BorderRadius.circular(22),
               onTap: () => onTap(f),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+                padding: EdgeInsets.symmetric(
+                  horizontal: HomeResponsive.size(context, 14, 18, 21),
+                ),
                 child: Center(
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -44,9 +48,10 @@ class HomeFilterStrip extends StatelessWidget {
                       Text(
                         f.label,
                         style: TextStyle(
-                          fontSize: 12,
-                          color:
-                              active ? Colors.white : AppColors.secondaryDark,
+                          fontSize: HomeResponsive.size(context, 12, 15, 16),
+                          color: active
+                              ? Colors.white
+                              : AppColors.secondaryDark,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -54,9 +59,10 @@ class HomeFilterStrip extends StatelessWidget {
                         const SizedBox(width: 3),
                         Icon(
                           Icons.expand_more,
-                          size: 16,
-                          color:
-                              active ? Colors.white : AppColors.secondaryDark,
+                          size: HomeResponsive.size(context, 16, 20, 22),
+                          color: active
+                              ? Colors.white
+                              : AppColors.secondaryDark,
                         ),
                       ],
                     ],

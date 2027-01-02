@@ -1,3 +1,4 @@
+import 'home_responsive.dart';
 import 'package:flutter/material.dart';
 
 /// Address stays outside the scroll; the first filter strip pins immediately below it.
@@ -43,8 +44,9 @@ class _HomeDiscoveryScrollState extends State<HomeDiscoveryScroll> {
       child: AnimatedBuilder(
         animation: widget.controller,
         builder: (context, child) {
-          final offset =
-              widget.controller.hasClients ? widget.controller.offset : 0.0;
+          final offset = widget.controller.hasClients
+              ? widget.controller.offset
+              : 0.0;
           return Stack(
             children: [
               if (widget.promotion != null && offset < 0)
@@ -64,24 +66,30 @@ class _HomeDiscoveryScrollState extends State<HomeDiscoveryScroll> {
         },
         child: CustomScrollView(
           controller: widget.controller,
-          physics:
-              onRefresh == null ? null : const AlwaysScrollableScrollPhysics(),
+          physics: onRefresh == null
+              ? null
+              : const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverToBoxAdapter(
               child: SizedBox(
                 key: _promotionKey,
-                child: widget.promotion ?? const SizedBox.shrink(),
+                child: HomeContentFrame(
+                  child: widget.promotion ?? const SizedBox.shrink(),
+                ),
               ),
             ),
             if (widget.promotion != null)
               const SliverToBoxAdapter(child: SizedBox(height: 8)),
             PinnedHeaderSliver(
-              child: Material(color: Colors.white, child: widget.filters),
+              child: Material(
+                color: Colors.white,
+                child: HomeContentFrame(child: widget.filters),
+              ),
             ),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.only(bottom: 110),
-                child: widget.content,
+                child: HomeContentFrame(child: widget.content),
               ),
             ),
           ],
@@ -90,13 +98,17 @@ class _HomeDiscoveryScrollState extends State<HomeDiscoveryScroll> {
     );
     return Column(
       children: [
-        widget.headerBuilder?.call(widget.promotion != null && _visible) ??
-            widget.header,
-        Expanded(
+        HomeContentFrame(
           child:
-              onRefresh == null
-                  ? scroll
-                  : RefreshIndicator(onRefresh: onRefresh, child: scroll),
+              widget.headerBuilder?.call(
+                widget.promotion != null && _visible,
+              ) ??
+              widget.header,
+        ),
+        Expanded(
+          child: onRefresh == null
+              ? scroll
+              : RefreshIndicator(onRefresh: onRefresh, child: scroll),
         ),
       ],
     );
