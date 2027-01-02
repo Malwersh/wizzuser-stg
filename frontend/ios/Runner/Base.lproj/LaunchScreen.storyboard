@@ -15,7 +15,19 @@
                     </layoutGuides>
                     <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
-                        <color key="backgroundColor" red="0.9921568627" green="0.7725490196" blue="0" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                        <subviews>
+                            <imageView userInteractionEnabled="NO" contentMode="scaleAspectFit" image="WizzSplashV12" translatesAutoresizingMaskIntoConstraints="NO" id="wizz-v12-logo"/>
+                        </subviews>
+                        <color key="backgroundColor" red="0.031372549" green="0.1843137255" blue="0.3450980392" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                        <constraints>
+                            <constraint firstItem="wizz-v12-logo" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="v12-center-x"/>
+                            <constraint firstItem="wizz-v12-logo" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" multiplier="0.96" id="v12-center-y"/>
+                            <constraint firstItem="wizz-v12-logo" firstAttribute="height" secondItem="wizz-v12-logo" secondAttribute="width" multiplier="0.41" id="v12-aspect"/>
+                            <constraint firstItem="wizz-v12-logo" firstAttribute="width" relation="lessThanOrEqual" secondItem="Ze5-6b-2t3" secondAttribute="width" multiplier="0.362666667" id="v12-width-limit"/>
+                            <constraint firstItem="wizz-v12-logo" firstAttribute="width" relation="lessThanOrEqual" secondItem="Ze5-6b-2t3" secondAttribute="height" multiplier="0.362666667" id="v12-height-limit"/>
+                            <constraint firstItem="wizz-v12-logo" firstAttribute="width" relation="lessThanOrEqual" constant="160" id="v12-max"/>
+                            <constraint firstItem="wizz-v12-logo" firstAttribute="width" constant="160" priority="750" id="v12-preferred"/>
+                        </constraints>
                     </view>
                 </viewController>
                 <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ea1" userLabel="First Responder" sceneMemberID="firstResponder"/>
@@ -23,4 +35,7 @@
             <point key="canvasLocation" x="53" y="375"/>
         </scene>
     </scenes>
+    <resources>
+        <image name="WizzSplashV12" width="160" height="65.6"/>
+    </resources>
 </document>

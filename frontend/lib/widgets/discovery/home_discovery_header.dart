@@ -240,7 +240,7 @@ class HomeTypeCategories extends StatelessWidget {
             animationDuration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
                 : const Duration(milliseconds: 180),
-            color: active ? AppColors.primary : const Color(0xFFF5F6F8),
+            color: active ? AppColors.secondaryDark : const Color(0xFFF5F6F8),
             borderRadius: BorderRadius.circular(36),
             child: InkWell(
               borderRadius: BorderRadius.circular(36),
@@ -326,7 +326,7 @@ class HomeTypeCategories extends StatelessWidget {
                             fontWeight: active
                                 ? FontWeight.w700
                                 : FontWeight.w500,
-                            color: AppColors.secondaryDark,
+                            color: active ? Colors.white : AppColors.secondaryDark,
                           ),
                         ),
                       ),

@@ -141,4 +141,6 @@ flutter:
     - assets/icons/
     - assets/sounds/
     - assets/Wiz_Logo/
+    - assets/wizz_splash_v12/motion.json
+    - assets/wizz_splash_v12/assets/
 

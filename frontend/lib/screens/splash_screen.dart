@@ -1,3 +1,4 @@
+import '../widgets/startup/wizz_splash_motion.dart';
 import '../services/saved_address_selection_319.dart';
 import '../services/device_location_hint.dart';
 import '../services/browsing_location_service.dart';
@@ -23,11 +24,8 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _animationController;
-  late Animation<double> _fadeAnimation;
-  late Animation<double> _scaleAnimation;
+class _SplashScreenState extends State<SplashScreen> {
+  AppStateProvider? _observedState;
   bool _hasNavigated = false; // تجنب التنقل المتعدد
 
   @override
@@ -35,25 +33,9 @@ class _SplashScreenState extends State<SplashScreen>
     super.initState();
     DeviceLocationHint.instance.acquire();
 
-    // تهيئة الرسوم المتحركة
-    _animationController = AnimationController(
-      duration: const Duration(seconds: 2),
-      vsync: this,
-    );
-
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
-    );
-
-    _scaleAnimation = Tween<double>(begin: 0.8, end: 1.0).animate(
-      CurvedAnimation(parent: _animationController, curve: Curves.elasticOut),
-    );
-
-    // بدء الرسوم المتحركة
-    _animationController.forward();
-
     // تأجيل التهيئة لتجنب setState أثناء البناء
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _initializeAndNavigate();
 
       // إضافة مراقب لحالة الجلسة للتفاعل مع تغييرات login/logout
@@ -67,6 +49,7 @@ class _SplashScreenState extends State<SplashScreen>
       context,
       listen: false,
     );
+    _observedState = appStateProvider;
     appStateProvider.addListener(_onAppStateChanged);
   }
 
@@ -93,17 +76,7 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   void dispose() {
-    // إزالة المراقب
-    try {
-      final appStateProvider = Provider.of<AppStateProvider>(
-        context,
-        listen: false,
-      );
-      appStateProvider.removeListener(_onAppStateChanged);
-    } catch (e) {
-      developer.log('⚠️ Error removing listener: $e');
-    }
-    _animationController.dispose();
+    _observedState?.removeListener(_onAppStateChanged);
     super.dispose();
   }
 
@@ -127,8 +100,6 @@ class _SplashScreenState extends State<SplashScreen>
           },
         ),
         appStateProvider.initializeApp(),
-        // انتظار بسيط للرسوم المتحركة فقط
-        Future.delayed(const Duration(milliseconds: 1200)),
       ]);
 
       // 🌐 تهيئة WebSocket (بدون حجب)
@@ -180,6 +151,7 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> _navigateWithAddressCheck({required bool isGuest}) async {
     try {
       await BrowsingLocationService.instance.restore();
+      if (!mounted) return;
       final restored = BrowsingLocationService.instance.selection;
       if (restored != null) {
         if (!isGuest && restored.source == 'saved') {
@@ -259,8 +231,8 @@ class _SplashScreenState extends State<SplashScreen>
   void _navigateToHome() {
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
-        pageBuilder:
-            (context, animation, secondaryAnimation) => const HomeScreen(),
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            const HomeScreen(),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(opacity: animation, child: child);
         },
@@ -272,8 +244,8 @@ class _SplashScreenState extends State<SplashScreen>
   void _navigateToIntro() {
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
-        pageBuilder:
-            (context, animation, secondaryAnimation) => const IntroScreen(),
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            const IntroScreen(),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(opacity: animation, child: child);
         },
@@ -285,9 +257,8 @@ class _SplashScreenState extends State<SplashScreen>
   void _navigateToAddressGate({required bool isGuest}) {
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
-        pageBuilder:
-            (context, animation, secondaryAnimation) =>
-                AddressGateScreen(isGuest: isGuest, showBackButton: false),
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            AddressGateScreen(isGuest: isGuest, showBackButton: false),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(opacity: animation, child: child);
         },
@@ -297,49 +268,12 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFFDC500), // ✅ خلفية باللون الأساسي (أصفر)
-      body: Center(
-        child: AnimatedBuilder(
-          animation: _animationController,
-          builder: (context, child) {
-            return FadeTransition(
-              opacity: _fadeAnimation,
-              child: ScaleTransition(
-                scale: _scaleAnimation,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    // ✅ أيقونة Wiz (زرقاء)
-                    Image.asset(
-                      'assets/Wiz_Logo/Wizz_AB_icon_w_1024_Blue.png',
-                      width: 200,
-                      height: 200,
-                      fit: BoxFit.contain,
-                    ),
-
-                    const SizedBox(height: 120),
-
-                    // مؤشر التحميل بالأصفر
-                    const SizedBox(
-                      width: 50,
-                      height: 50,
-                      child: CircularProgressIndicator(
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          Color(0xFF00509D), // ✅ باللون الثانوي (أزرق)
-                        ),
-                        strokeWidth: 4,
-                        backgroundColor: Color(0x3300509D), // خلفية زرقاء خفيفة
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: WizzSplashMotion.background,
+    body: WizzSplashMotion(
+      loadingLabel: Localizations.localeOf(context).languageCode == 'ar'
+          ? 'جارٍ التحميل…'
+          : 'Loading…',
+    ),
+  );
 }

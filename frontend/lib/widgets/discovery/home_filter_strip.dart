@@ -32,7 +32,7 @@ class HomeFilterStrip extends StatelessWidget {
             animationDuration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
                 : const Duration(milliseconds: 180),
-            color: active ? AppColors.secondaryDark : const Color(0xFFF1F2F4),
+            color: active ? AppColors.primary : const Color(0xFFF1F2F4),
             borderRadius: BorderRadius.circular(22),
             child: InkWell(
               borderRadius: BorderRadius.circular(22),
@@ -49,9 +49,7 @@ class HomeFilterStrip extends StatelessWidget {
                         f.label,
                         style: TextStyle(
                           fontSize: HomeResponsive.size(context, 12, 15, 16),
-                          color: active
-                              ? Colors.white
-                              : AppColors.secondaryDark,
+                          color: AppColors.secondaryDark,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -60,9 +58,7 @@ class HomeFilterStrip extends StatelessWidget {
                         Icon(
                           Icons.expand_more,
                           size: HomeResponsive.size(context, 16, 20, 22),
-                          color: active
-                              ? Colors.white
-                              : AppColors.secondaryDark,
+                          color: AppColors.secondaryDark,
                         ),
                       ],
                     ],

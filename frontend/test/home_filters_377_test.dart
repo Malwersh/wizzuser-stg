@@ -178,7 +178,7 @@ void main() {
     },
   );
   testWidgets(
-    'filter strip remains compact and active option uses navy rather than gold',
+    'filter strip remains compact and highlights the active option in gold',
     (tester) async {
       tester.view.physicalSize = const Size(320, 640);
       tester.view.devicePixelRatio = 1;
@@ -198,6 +198,16 @@ void main() {
             ),
           ),
         ),
+      );
+      final activeLabel = settings.items.firstWhere((f) => f.id == 'all').label;
+      final activeChip = find.ancestor(
+        of: find.text(activeLabel),
+        matching: find.byType(Material),
+      ).first;
+      expect(tester.widget<Material>(activeChip).color, const Color(0xFFFDC500));
+      expect(
+        tester.widget<Text>(find.text(activeLabel)).style?.color,
+        const Color(0xFF00296B),
       );
       await tester.tap(find.text('عروض'));
       expect(tapped, 'offers');
