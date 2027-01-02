@@ -1,3 +1,4 @@
+import '../widgets/discovery/home_responsive.dart';
 import 'dart:convert';
 import '../models/inbox_notification.dart';
 import '../widgets/discovery/discovery_results_transition.dart';
@@ -1938,7 +1939,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       time: preview?.arrivalText ?? '',
       address: business.address,
       category: business.businessType,
-      businessTypeLabelAr: business.metadata?['businessTypeLabelAr']?.toString(),
+      businessTypeLabelAr:
+          business.metadata?['businessTypeLabelAr']?.toString(),
       sponsored: business.metadata?['sponsored'] == true,
       // معلومات حالة المطعم الجديدة - use actual business fields
       isOnline: business.isOnline,
@@ -2211,106 +2213,114 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
       }
     }
-    return PopScope(
-      canPop: false, // منع الخروج المباشر
-      onPopInvokedWithResult: (didPop, result) async {
-        if (didPop) return;
-
-        // التحقق من التبويب الحالي - فقط في التبويب الرئيسي نظهر رسالة الخروج
-        if (_selectedTabIndex != 0) {
-          // إذا كان في تبويب آخر، العودة للتبويب الرئيسي
-          setState(() => _selectedTabIndex = 0);
-          return;
-        }
-
-        // إظهار تأكيد الخروج فقط في التبويب الرئيسي
-        final shouldExit = await showDialog<bool>(
-          context: context,
-          builder:
-              (context) => AlertDialog(
-                title: const Text('تأكيد الخروج'),
-                content: const Text('هل تريد إغلاق التطبيق؟'),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    child: const Text('إلغاء'),
-                  ),
-                  ElevatedButton(
-                    onPressed: () => Navigator.of(context).pop(true),
-                    style: ElevatedButton.styleFrom(
-                      foregroundColor: readableForeground(AppColors.primary),
-                      backgroundColor: AppColors.primary,
-                    ),
-                    child: const Text(
-                      'خروج',
-                      style: TextStyle(color: Colors.white),
-                    ),
-                  ),
-                ],
-              ),
-        );
-
-        if (shouldExit == true && context.mounted) {
-          Navigator.of(context).pop();
-        }
-      },
-      child: Scaffold(
-        extendBody: true,
-        body:
-            _selectedTabIndex == 0
-                ? Stack(
-                  children: [
-                    _buildHomeContentWithStickySearch(),
-                    Positioned(
-                      left: 20,
-                      bottom: MediaQuery.paddingOf(context).bottom + 92,
-                      child: Selector<AppStateProvider, int>(
-                        selector: (_, state) => state.cartItemsCount,
-                        builder:
-                            (_, count, __) => HomeCartButton(
-                              count: count,
-                              onTap: _openBottomCart,
-                            ),
-                      ),
-                    ),
-                    if (_homeCampaigns.isNotEmpty)
-                      Positioned(
-                        left: 16,
-                        right: 16,
-                        bottom: 16,
-                        child: SafeArea(
-                          top: false,
-                          child: Card(
-                            child: ListTile(
-                              leading: const Icon(Icons.local_offer_outlined),
-                              title: Text(_homeCampaigns.first.title),
-                              subtitle: const Text('عرض تفاصيل الحملة'),
-                              trailing: const Icon(Icons.keyboard_arrow_up),
-                              onTap: () => _openHomeSlide(_homeCampaigns.first),
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (_visiblePromo != null && _homeCampaigns.isEmpty)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 16,
-                        child: SafeArea(
-                          top: false,
-                          child: PromoFloatingCard(
-                            promo: _visiblePromo!,
-                            onDismiss: _dismissPromo,
-                          ),
-                        ),
-                      ),
-                  ],
-                )
-                : _buildTabContent(),
-        bottomNavigationBar: _buildBottomNavigation(),
-      ),
+    return LayoutBuilder(
+      builder:
+          (context, box) => HomeResponsive(
+            width: box.maxWidth,
+            child: _buildHomeScaffold(context),
+          ),
     );
   }
+
+  Widget _buildHomeScaffold(BuildContext context) => PopScope(
+    canPop: false, // منع الخروج المباشر
+    onPopInvokedWithResult: (didPop, result) async {
+      if (didPop) return;
+
+      // التحقق من التبويب الحالي - فقط في التبويب الرئيسي نظهر رسالة الخروج
+      if (_selectedTabIndex != 0) {
+        // إذا كان في تبويب آخر، العودة للتبويب الرئيسي
+        setState(() => _selectedTabIndex = 0);
+        return;
+      }
+
+      // إظهار تأكيد الخروج فقط في التبويب الرئيسي
+      final shouldExit = await showDialog<bool>(
+        context: context,
+        builder:
+            (context) => AlertDialog(
+              title: const Text('تأكيد الخروج'),
+              content: const Text('هل تريد إغلاق التطبيق؟'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('إلغاء'),
+                ),
+                ElevatedButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  style: ElevatedButton.styleFrom(
+                    foregroundColor: readableForeground(AppColors.primary),
+                    backgroundColor: AppColors.primary,
+                  ),
+                  child: const Text(
+                    'خروج',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                ),
+              ],
+            ),
+      );
+
+      if (shouldExit == true && context.mounted) {
+        Navigator.of(context).pop();
+      }
+    },
+    child: Scaffold(
+      extendBody: true,
+      body:
+          _selectedTabIndex == 0
+              ? Stack(
+                children: [
+                  _buildHomeContentWithStickySearch(),
+                  Positioned(
+                    left: 20,
+                    bottom: MediaQuery.paddingOf(context).bottom + 92,
+                    child: Selector<AppStateProvider, int>(
+                      selector: (_, state) => state.cartItemsCount,
+                      builder:
+                          (_, count, __) => HomeCartButton(
+                            count: count,
+                            onTap: _openBottomCart,
+                          ),
+                    ),
+                  ),
+                  if (_homeCampaigns.isNotEmpty)
+                    Positioned(
+                      left: 16,
+                      right: 16,
+                      bottom: 16,
+                      child: SafeArea(
+                        top: false,
+                        child: Card(
+                          child: ListTile(
+                            leading: const Icon(Icons.local_offer_outlined),
+                            title: Text(_homeCampaigns.first.title),
+                            subtitle: const Text('عرض تفاصيل الحملة'),
+                            trailing: const Icon(Icons.keyboard_arrow_up),
+                            onTap: () => _openHomeSlide(_homeCampaigns.first),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_visiblePromo != null && _homeCampaigns.isEmpty)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 16,
+                      child: SafeArea(
+                        top: false,
+                        child: PromoFloatingCard(
+                          promo: _visiblePromo!,
+                          onDismiss: _dismissPromo,
+                        ),
+                      ),
+                    ),
+                ],
+              )
+              : _buildTabContent(),
+      bottomNavigationBar: _buildBottomNavigation(),
+    ),
+  );
 
   bool get _showHomeResults =>
       _homeSearch.trim().isNotEmpty ||
@@ -3077,21 +3087,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   onViewAll: () => _openHomeSection(section),
                 ),
                 if (section.layout == 'compactList')
-                  for (final store in stores)
-                    EnhancedRestaurantCard(
-                      key: ValueKey(store.id),
-                      store: store,
-                      isFeed: true,
-                      feedImageAspectRatio: 2.4,
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => StoreDetailScreen(
-                            store: store,
-                            initialClassification: _selectedMenuClassification,
-                          ),
-                        ),
-                      ),
-                    ),
+                  HomeRestaurantListing(
+                    itemCount: stores.length,
+                    itemBuilder: (context, index) {
+                      final store = stores[index];
+                      return EnhancedRestaurantCard(
+                        key: ValueKey(store.id),
+                        store: store,
+                        isFeed: true,
+                        feedImageAspectRatio: 2.4,
+                        onTap:
+                            () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder:
+                                    (_) => StoreDetailScreen(
+                                      store: store,
+                                      initialClassification:
+                                          _selectedMenuClassification,
+                                    ),
+                              ),
+                            ),
+                      );
+                    },
+                  ),
                 if (section.layout != 'compactList')
                   DiscoveryHorizontalList(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -3099,7 +3117,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     separatorBuilder: (_, __) => const SizedBox(width: 12),
                     itemBuilder:
                         (context, index) => SizedBox(
-                          width: 228,
+                          width: HomeResponsive.size(
+                            context,
+                            228,
+                            stores.length == 1 ? 492 : 260,
+                            stores.length == 1 ? 540 : 280,
+                          ),
                           child: EnhancedRestaurantCard(
                             store: stores[index],
                             isCompact: true,
@@ -3405,10 +3428,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 return Column(
                   children: [
                     if (_showHomeResults) resultsHeader(),
-                    ListView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      padding: EdgeInsets.zero,
+                    HomeRestaurantListing(
                       itemCount: allStores.length,
                       itemBuilder: (context, index) {
                         final store = allStores[index];
@@ -3633,7 +3653,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               itemCount: newStores.length,
               itemBuilder: (context, index) {
                 return Container(
-                  width: 228,
+                  width: HomeResponsive.size(
+                    context,
+                    228,
+                    newStores.length == 1 ? 492 : 260,
+                    newStores.length == 1 ? 540 : 280,
+                  ),
                   margin: const EdgeInsets.only(left: 12),
                   child: EnhancedRestaurantCard(
                     key: ValueKey(newStores[index].id),
@@ -3693,7 +3718,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               itemCount: nearbyStores.length,
               itemBuilder: (context, index) {
                 return Container(
-                  width: 228,
+                  width: HomeResponsive.size(
+                    context,
+                    228,
+                    nearbyStores.length == 1 ? 492 : 260,
+                    nearbyStores.length == 1 ? 540 : 280,
+                  ),
                   margin: const EdgeInsets.only(left: 12),
                   child: EnhancedRestaurantCard(
                     key: ValueKey(nearbyStores[index].id),
@@ -3753,7 +3783,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               itemCount: popularStores.length,
               itemBuilder: (context, index) {
                 return Container(
-                  width: 228,
+                  width: HomeResponsive.size(
+                    context,
+                    228,
+                    popularStores.length == 1 ? 492 : 260,
+                    popularStores.length == 1 ? 540 : 280,
+                  ),
                   margin: const EdgeInsets.only(left: 12),
                   child: EnhancedRestaurantCard(
                     key: ValueKey(popularStores[index].id),

@@ -1,3 +1,4 @@
+import 'discovery/home_responsive.dart';
 import 'rotating_search_hint.dart';
 import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
@@ -17,7 +18,12 @@ class CustomBottomNavigation extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    final buttonSize = MediaQuery.sizeOf(context).width < 360 ? 42.0 : 46.0;
+    final buttonSize = HomeResponsive.size(
+      context,
+      MediaQuery.sizeOf(context).width < 360 ? 42 : 46,
+      52,
+      56,
+    );
     Widget circle(
       IconData icon,
       String label,
@@ -33,8 +39,9 @@ class CustomBottomNavigation extends StatelessWidget {
           width: buttonSize,
           height: buttonSize,
           child: Material(
-            color:
-                currentIndex == index ? const Color(0xFFF0F3F7) : Colors.white,
+            color: currentIndex == index
+                ? const Color(0xFFF0F3F7)
+                : Colors.white,
             elevation: 5,
             shadowColor: const Color(0x4000296B),
             shape: const CircleBorder(),
@@ -49,11 +56,10 @@ class CustomBottomNavigation extends StatelessWidget {
                   textColor: Colors.white,
                   child: Icon(
                     icon,
-                    size: 23,
-                    color:
-                        currentIndex == index
-                            ? AppColors.secondaryDark
-                            : const Color(0xFF647184),
+                    size: HomeResponsive.size(context, 23, 26, 28),
+                    color: currentIndex == index
+                        ? AppColors.secondaryDark
+                        : const Color(0xFF647184),
                   ),
                 ),
               ),
@@ -74,56 +80,64 @@ class CustomBottomNavigation extends StatelessWidget {
       child: SafeArea(
         top: false,
         minimum: const EdgeInsets.fromLTRB(12, 24, 12, 12),
-        child: SizedBox(
-          height: 52,
-          child: Directionality(
-            textDirection: TextDirection.rtl,
-            child: Row(
-              children: [
-                circle(Icons.home_rounded, 'الرئيسية', 0),
-                const SizedBox(width: 6),
-                circle(Icons.shopping_cart_outlined, 'السلة', 7, badge: true),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Material(
-                    color: Colors.white,
-                    elevation: 5,
-                    shadowColor: const Color(0x4000296B),
-                    borderRadius: BorderRadius.circular(30),
-                    child: InkWell(
+        child: HomeContentFrame(
+          maxWidth: 820,
+          child: SizedBox(
+            height: HomeResponsive.size(context, 52, 58, 64),
+            child: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Row(
+                children: [
+                  circle(Icons.home_rounded, 'الرئيسية', 0),
+                  const SizedBox(width: 6),
+                  circle(Icons.shopping_cart_outlined, 'السلة', 7, badge: true),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Material(
+                      color: Colors.white,
+                      elevation: 5,
+                      shadowColor: const Color(0x4000296B),
                       borderRadius: BorderRadius.circular(30),
-                      onTap: () => onTap(6),
-                      child: SizedBox(
-                        height: 48,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          child: Row(
-                            textDirection: TextDirection.rtl,
-                            children: [
-                              const Icon(
-                                Icons.search,
-                                size: 21,
-                                color: Color(0xFF647184),
-                              ),
-                              const SizedBox(width: 7),
-                              Expanded(
-                                child: RotatingSearchHint(
-                                  hints: searchHints,
-                                  intervalSeconds: hintIntervalSeconds,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(30),
+                        onTap: () => onTap(6),
+                        child: SizedBox(
+                          height: HomeResponsive.size(context, 48, 54, 58),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            child: Row(
+                              textDirection: TextDirection.rtl,
+                              children: [
+                                Icon(
+                                  Icons.search,
+                                  size: HomeResponsive.size(
+                                    context,
+                                    21,
+                                    24,
+                                    26,
+                                  ),
+                                  color: Color(0xFF647184),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 7),
+                                Expanded(
+                                  child: RotatingSearchHint(
+                                    hints: searchHints,
+                                    intervalSeconds: hintIntervalSeconds,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                circle(Icons.map_outlined, 'تصفح المطاعم', 3),
-                const SizedBox(width: 6),
-                circle(Icons.person_outline_rounded, 'حسابي', 5),
-              ],
+                  const SizedBox(width: 6),
+                  circle(Icons.map_outlined, 'تصفح المطاعم', 3),
+                  const SizedBox(width: 6),
+                  circle(Icons.person_outline_rounded, 'حسابي', 5),
+                ],
+              ),
             ),
           ),
         ),

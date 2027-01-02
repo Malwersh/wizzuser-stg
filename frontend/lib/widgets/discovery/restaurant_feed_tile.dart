@@ -1,3 +1,4 @@
+import 'home_responsive.dart';
 import 'package:flutter/material.dart';
 
 /// Shared restaurant listing for horizontal shelves and full-width results.
@@ -45,12 +46,12 @@ class RestaurantFeedTile extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AspectRatio(
-              aspectRatio: imageAspectRatio,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final horizontal =
+                compact && HomeResponsive.wide(context) && box.maxWidth >= 420;
+            final image = AspectRatio(
+              aspectRatio: horizontal ? 1.2 : imageAspectRatio,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -59,8 +60,8 @@ class RestaurantFeedTile extends StatelessWidget {
                     Positioned(top: 10, left: 10, child: favorite!),
                 ],
               ),
-            ),
-            Padding(
+            );
+            final details = Padding(
               padding: EdgeInsets.fromLTRB(
                 compact ? 12 : 16,
                 11,
@@ -78,7 +79,12 @@ class RestaurantFeedTile extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: compact ? 16 : 20,
+                            fontSize: HomeResponsive.size(
+                              context,
+                              compact ? 16 : 20,
+                              compact ? 18 : 21,
+                              compact ? 20 : 23,
+                            ),
                             fontWeight: FontWeight.w800,
                             color: const Color(0xFF00296B),
                           ),
@@ -98,8 +104,22 @@ class RestaurantFeedTile extends StatelessWidget {
                   ),
                 ],
               ),
-            ),
-          ],
+            );
+            if (horizontal) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(flex: 4, child: image),
+                  Expanded(flex: 6, child: details),
+                ],
+              );
+            }
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [image, details],
+            );
+          },
         ),
       ),
     ),

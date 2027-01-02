@@ -1,3 +1,4 @@
+import 'discovery/home_responsive.dart';
 import '../models/home_layout.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -97,13 +98,13 @@ class _HomeSlideshowState extends State<HomeSlideshow>
       _layout = feed.layout;
       widget.onLayout?.call(_layout);
       setState(() {
-        _slides =
-            feed.slides.where((s) => s.endAt.isAfter(DateTime.now())).toList();
+        _slides = feed.slides
+            .where((s) => s.endAt.isAfter(DateTime.now()))
+            .toList();
         // Start on the first slide; each viewport contains exactly one banner.
-        _page =
-            _slides.length > 1
-                ? _initialPage - (_initialPage % _slides.length)
-                : 0;
+        _page = _slides.length > 1
+            ? _initialPage - (_initialPage % _slides.length)
+            : 0;
       });
       final firstPage = _page;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -115,9 +116,9 @@ class _HomeSlideshowState extends State<HomeSlideshow>
       if (!mounted || request != _request) return;
       widget.onLayout?.call(_layout);
       setState(
-        () =>
-            _slides =
-                _slides.where((s) => s.endAt.isAfter(DateTime.now())).toList(),
+        () => _slides = _slides
+            .where((s) => s.endAt.isAfter(DateTime.now()))
+            .toList(),
       );
     }
   }
@@ -148,7 +149,7 @@ class _HomeSlideshowState extends State<HomeSlideshow>
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
         child: SizedBox(
-          height: 180,
+          height: HomeResponsive.size(context, 180, 220, 258),
           child: NotificationListener<ScrollNotification>(
             onNotification: (notification) {
               if (notification is ScrollStartNotification &&
@@ -177,13 +178,12 @@ class _HomeSlideshowState extends State<HomeSlideshow>
                   builder: (context, child) {
                     final page =
                         _controller.hasClients &&
-                                _controller.position.hasContentDimensions
-                            ? (_controller.page ?? _page.toDouble())
-                            : _page.toDouble();
-                    final opacity =
-                        MediaQuery.of(context).disableAnimations
-                            ? 1.0
-                            : (1 - (page - index).abs()).clamp(0.0, 1.0);
+                            _controller.position.hasContentDimensions
+                        ? (_controller.page ?? _page.toDouble())
+                        : _page.toDouble();
+                    final opacity = MediaQuery.of(context).disableAnimations
+                        ? 1.0
+                        : (1 - (page - index).abs()).clamp(0.0, 1.0);
                     return Opacity(opacity: opacity, child: child);
                   },
                   child: Semantics(
@@ -203,12 +203,13 @@ class _HomeSlideshowState extends State<HomeSlideshow>
                             imageUrl: slide.imageUrl,
                             cacheKey:
                                 'home-slide-${slide.id}-${slide.imageVersion}',
-                            fit: BoxFit.cover,
-                            placeholder:
-                                (_, _) =>
-                                    const ColoredBox(color: Color(0xffedf1f5)),
-                            errorWidget:
-                                (_, _, _) => Center(child: Text(slide.title)),
+                            fit: HomeResponsive.wide(context)
+                                ? BoxFit.contain
+                                : BoxFit.cover,
+                            placeholder: (_, _) =>
+                                const ColoredBox(color: Color(0xffedf1f5)),
+                            errorWidget: (_, _, _) =>
+                                Center(child: Text(slide.title)),
                           ),
                         ),
                       ),
