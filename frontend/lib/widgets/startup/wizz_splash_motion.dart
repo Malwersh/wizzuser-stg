@@ -32,10 +32,13 @@ class _WizzSplashMotionState extends State<WizzSplashMotion>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _clock = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 7600),
+    duration: const Duration(milliseconds: 5767),
   );
   final _images = <String, ui.Image>{};
   final _lastUse = <String, int>{};
+  final _loopOpeningImages = <String>{};
+  static const _firstElementFrame = 13;
+  static const _frameCount = 173;
   List<dynamic>? _frames;
   bool _static = false;
   bool _tickerEnabled = true;
@@ -53,9 +56,13 @@ class _WizzSplashMotionState extends State<WizzSplashMotion>
     _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
     _clock.addListener(_advance);
+    _clock.addStatusListener((status) {
+      if (status == AnimationStatus.completed) _wakeDecoder();
+    });
   }
 
-  int get _frameIndex => math.min(227, (_clock.value * 228).floor());
+  int get _frameIndex =>
+      math.min(_frameCount - 1, (_clock.value * _frameCount).floor());
 
   void _wakeDecoder() {
     final waiting = _decodeWindow;
@@ -67,10 +74,12 @@ class _WizzSplashMotionState extends State<WizzSplashMotion>
     if (_readyThrough < _frameIndex + _decodeAhead) _wakeDecoder();
     if (_frameIndex > _readyThrough && _readyThrough >= 0) {
       _clock.stop();
-      _clock.value = (_readyThrough + .5) / 228;
+      _clock.value = (_readyThrough + .5) / _frameCount;
     }
     _images.removeWhere((key, image) {
-      if (_lastUse[key]! >= _frameIndex) return false;
+      if (_lastUse[key]! >= _frameIndex || _loopOpeningImages.contains(key)) {
+        return false;
+      }
       image.dispose();
       return true;
     });
@@ -83,11 +92,18 @@ class _WizzSplashMotionState extends State<WizzSplashMotion>
       );
       if (!mounted) return;
       final json = jsonDecode(raw) as Map<String, dynamic>;
-      final frames = json['frames'] as List<dynamic>;
+      final sourceFrames = json['frames'] as List<dynamic>;
       if (json['fps'] != 30 ||
           json['durationMs'] != 7600 ||
-          frames.length != 228) {
+          sourceFrames.length != 228) {
         throw const FormatException('Invalid Wizz V12 animation');
+      }
+      // Drop the static portion of the intro and retain the original logo fade.
+      final frames = [...sourceFrames.take(5), ...sourceFrames.skip(60)];
+      for (final frame in frames.skip(_firstElementFrame).take(10)) {
+        for (final item in frame as List<dynamic>) {
+          _loopOpeningImages.add(item[0] as String);
+        }
       }
       final sizes = <String, double>{};
       for (var i = 0; i < frames.length; i++) {
@@ -98,60 +114,76 @@ class _WizzSplashMotionState extends State<WizzSplashMotion>
           _lastUse[key] = i;
         }
       }
-      for (var i = 0; i < frames.length && mounted; i++) {
-        // Keep only the current scene and a short buffer ahead of playback.
-        while (mounted &&
-            (_static ||
-                !_foreground ||
-                !_tickerEnabled ||
-                i > _frameIndex + _decodeAhead)) {
+      var firstFrame = 0;
+      while (mounted) {
+        for (var i = firstFrame; i < frames.length && mounted; i++) {
+          // Keep only the current scene and a short buffer ahead of playback.
+          while (mounted &&
+              (_static ||
+                  !_foreground ||
+                  !_tickerEnabled ||
+                  i > _frameIndex + _decodeAhead)) {
+            _decodeWindow = Completer<void>();
+            await _decodeWindow!.future;
+          }
+          if (!mounted) return;
+          for (final item in frames[i] as List<dynamic>) {
+            final key = item[0] as String;
+            if (_images.containsKey(key)) continue;
+            final data = await rootBundle.load(
+              '${widget.assetDirectory}/assets/$key.png',
+            );
+            if (!mounted) return;
+            final buffer = await ui.ImmutableBuffer.fromUint8List(
+              data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+            );
+            try {
+              final descriptor = await ui.ImageDescriptor.encoded(buffer);
+              try {
+                if (!mounted) return;
+                final pixels = math.max(1, (sizes[key]! * density).ceil());
+                final ratio = math.min(
+                  1.0,
+                  pixels / math.max(descriptor.width, descriptor.height),
+                );
+                final codec = await descriptor.instantiateCodec(
+                  targetWidth: math.max(1, (descriptor.width * ratio).round()),
+                  targetHeight: math.max(
+                    1,
+                    (descriptor.height * ratio).round(),
+                  ),
+                );
+                try {
+                  final image = (await codec.getNextFrame()).image;
+                  if (!mounted) {
+                    image.dispose();
+                    return;
+                  }
+                  _images[key] = image;
+                } finally {
+                  codec.dispose();
+                }
+              } finally {
+                descriptor.dispose();
+              }
+            } finally {
+              buffer.dispose();
+            }
+          }
+          _readyThrough = i;
+          if (_frames == null && mounted) setState(() => _frames = frames);
+          _syncPlayback();
+        }
+        while (mounted && (!_clock.isCompleted || !_canPlay)) {
           _decodeWindow = Completer<void>();
           await _decodeWindow!.future;
         }
         if (!mounted) return;
-        for (final item in frames[i] as List<dynamic>) {
-          final key = item[0] as String;
-          if (_images.containsKey(key)) continue;
-          final data = await rootBundle.load(
-            '${widget.assetDirectory}/assets/$key.png',
-          );
-          if (!mounted) return;
-          final buffer = await ui.ImmutableBuffer.fromUint8List(
-            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-          );
-          try {
-            final descriptor = await ui.ImageDescriptor.encoded(buffer);
-            try {
-              if (!mounted) return;
-              final pixels = math.max(1, (sizes[key]! * density).ceil());
-              final ratio = math.min(
-                1.0,
-                pixels / math.max(descriptor.width, descriptor.height),
-              );
-              final codec = await descriptor.instantiateCodec(
-                targetWidth: math.max(1, (descriptor.width * ratio).round()),
-                targetHeight: math.max(1, (descriptor.height * ratio).round()),
-              );
-              try {
-                final image = (await codec.getNextFrame()).image;
-                if (!mounted) {
-                  image.dispose();
-                  return;
-                }
-                _images[key] = image;
-              } finally {
-                codec.dispose();
-              }
-            } finally {
-              descriptor.dispose();
-            }
-          } finally {
-            buffer.dispose();
-          }
-        }
-        _readyThrough = i;
-        if (i == 0 && mounted) setState(() => _frames = frames);
-        _syncPlayback();
+
+        // Each repeat starts at the first product, without replaying the logo.
+        firstFrame = _firstElementFrame;
+        _readyThrough = firstFrame + 9;
+        _clock.value = (firstFrame + .01) / _frameCount;
       }
     } catch (error) {
       if (!mounted) return;
@@ -161,19 +193,18 @@ class _WizzSplashMotionState extends State<WizzSplashMotion>
     }
   }
 
+  bool get _canPlay => !_static && _foreground && _tickerEnabled && !_failed;
+
   void _syncPlayback() {
-    if (!_static &&
-        _foreground &&
-        _tickerEnabled &&
-        _readyThrough < _frameIndex + _decodeAhead) {
+    if (_canPlay) {
       _wakeDecoder();
     }
-    if (_static || !_foreground || !_tickerEnabled || _failed) {
+    if (!_canPlay) {
       _clock.stop();
     } else if (_frames != null &&
         !_clock.isAnimating &&
         !_clock.isCompleted &&
-        (_frameIndex < _readyThrough || _readyThrough == 227)) {
+        (_frameIndex < _readyThrough || _readyThrough == _frameCount - 1)) {
       _clock.forward();
     }
   }
